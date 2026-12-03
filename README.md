@@ -4,12 +4,12 @@ ScreenInklet is an open-source macOS menu bar app that lets you draw directly on
 
 ## Get ScreenInklet for macOS
 
-[Download ScreenInklet 0.1.0](Distribution/ScreenInklet-0.1.0.dmg) for Apple silicon and Intel Macs running **macOS 14 Sonoma or later**. You can also [build from source](#build-and-run).
+[Download ScreenInklet 0.2.0](Distribution/ScreenInklet-0.2.0.dmg) for Apple silicon and Intel Macs running **macOS 14 Sonoma or later**. You can also [build from source](#build-and-run).
 
 ## Screen annotation tools
 
 - **Draw over open apps** with a pen, highlighter, arrows, lines, shapes, and text. Use Pointer mode to interact with an app while your marks stay visible.
-- **Sketch on a whiteboard or dark board** with horizontal and vertical page layouts.
+- **Sketch on a full-screen whiteboard or dark board.**
 - **Highlight your cursor** with an adjustable ring, even when annotation is off.
 - **Start from the menu bar or a global keyboard shortcut** and drag the floating toolbar anywhere across your displays.
 - **Clear temporary ink automatically** or copy a screenshot of the annotated display to the clipboard.
@@ -23,11 +23,11 @@ Open the [interactive walkthrough](https://ggamit1.github.io/InkOver/tutorial.ht
 3. For a text label, select **Text**, choose a size, and click where the label should appear. Type and press **Return** to place it or **Escape** to cancel typing.
 4. Drag **Eraser** over marks to remove them. Use **Undo** (**⌘Z**), **Redo** (**⇧⌘Z**), or **Clear**. An eraser gesture or a clear operation can be undone as one step.
 5. Select **Pointer** to use the underlying app while keeping your screen marks and toolbar visible. Select a drawing tool to continue annotating. From **Board**, Pointer returns to the screen canvas and saves the board for the current session.
-6. Click **Hide** to hide just the toolbar, then choose **Show Toolbar** from the ScreenInklet menu to bring it back. Click **Done** or use the global shortcut to end annotation. **Escape** also exits while using a drawing tool. Starting annotation again restores any remaining marks for that display and canvas during the current session.
-7. Turn on **Auto-Clear** to clear each canvas after 10 seconds without editing it. Change the delay in **Settings**. Use **Undo** to recover ink cleared by the timer.
-8. Click **Screenshot** to copy the annotated display to the clipboard, then paste it with **⌘V**. macOS may ask for screen recording permission the first time.
+6. Click **Hide** to hide just the toolbar. On the board, click **Show Toolbar** at the bottom or press **Tab** to bring it back. During screen annotation, choose **Show Toolbar** from the ScreenInklet menu. Click **Done** or use the global shortcut to end annotation. **Escape** also exits while using a drawing tool. Starting annotation again restores any remaining marks for that display and canvas during the current session.
+7. **Auto-Clear** is on by default. Each stroke, shape, or text label clears 3 seconds after you finish adding it. Toggle Auto-Clear in the toolbar or change the delay in **Settings**. Use **Undo** to recover a mark cleared by its timer.
+8. Hover over the camera icon to see **Screenshot**. Click it to copy the annotated display to the clipboard, then paste it with **⌘V**. macOS may ask for screen recording permission the first time.
 
-Use **Board** to switch between the screen and the drawing board. Open **Options** beside **Board** to choose a **Horizontal** or **Vertical** page and a **Dark** or **White** background. The board keeps its marks and editing history when its format changes. Toggle **Ring** from the toolbar or menu bar to highlight the pointer during normal use. Set its color and diameter in **Settings**. If macOS rejects the global shortcut, the menu shows the error and **Start Annotation** remains available.
+Use **Board** to switch between screen annotations and the full-screen drawing board. The board toolbar starts at the bottom and remembers its position separately from the screen toolbar. Open **Options** beside **Board** to choose a **Dark** or **White** background. Toggle **Ring** from the toolbar or menu bar to highlight the pointer during normal use. Set its color and diameter in **Settings**. If macOS rejects the global shortcut, the menu shows the error and **Start Annotation** remains available.
 
 ScreenInklet stores preferences locally and keeps drawings in memory for the current session.
 

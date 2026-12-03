@@ -1,6 +1,10 @@
 import AppKit
 import Combine
 
+enum InkClearReason {
+    case automatic, manual
+}
+
 @MainActor
 final class AnnotationSession: ObservableObject {
     @Published private(set) var tool: DrawingTool = .pen
@@ -13,15 +17,16 @@ final class AnnotationSession: ObservableObject {
     @Published var shortcutError: OSStatus?
 
     let redraw = PassthroughSubject<Void, Never>()
+    let inkCleared = PassthroughSubject<InkClearReason, Never>()
     private(set) var pending: DrawingMark?
     private(set) var eraserPoint: CGPoint?
-    private var erasedIndices: Set<Int> = []
+    private var erasedMarkIDs: Set<UUID> = []
     private var previousDrawingTool: DrawingTool = .pen
     private var displayID: CGDirectDisplayID?
     private var canvases: [Surface: Canvas] = [:]
     private var autoClearDelay: AutoClearDelay?
     private var autoClearObserver: AnyCancellable?
-    private var autoClearTasks: [Surface: Task<Void, Never>] = [:]
+    private var autoClearTimers: [UUID: AutoClearTimer] = [:]
 
     static let eraserRadius: CGFloat = 12
 
@@ -37,33 +42,19 @@ final class AnnotationSession: ObservableObject {
         let isBoard: Bool
     }
 
+    private struct AutoClearTimer {
+        let startedAt: ContinuousClock.Instant
+        let task: Task<Void, Never>
+    }
+
     private var surface: Surface? {
         displayID.map { Surface(displayID: $0, isBoard: isBoard) }
     }
 
     var marks: [DrawingMark] {
         guard let surface, let canvas = canvases[surface] else { return [] }
-        guard !erasedIndices.isEmpty else { return canvas.marks }
-        return canvas.marks.enumerated().compactMap { erasedIndices.contains($0.offset) ? nil : $0.element }
-    }
-
-    var boardArtworkBounds: CGRect {
-        guard isBoard, let surface, let canvas = canvases[surface] else { return .null }
-        var bounds = CGRect.null
-        // Each insertion represents an original mark, including marks that Undo or Redo can restore.
-        for history in [canvas.undoHistory, canvas.redoHistory] {
-            for case .insert(let entries) in history {
-                for entry in entries {
-                    bounds = bounds.union(entry.mark.artworkBounds)
-                }
-            }
-        }
-        return bounds
-    }
-
-    func cancelGesture() {
-        guard pending != nil || eraserPoint != nil else { return }
-        refresh()
+        guard !erasedMarkIDs.isEmpty else { return canvas.marks }
+        return canvas.marks.filter { !erasedMarkIDs.contains($0.id) }
     }
 
     func activate(displayID: CGDirectDisplayID) {
@@ -98,10 +89,12 @@ final class AnnotationSession: ObservableObject {
     }
 
     func retainDisplays(_ displayIDs: Set<CGDirectDisplayID>) {
-        canvases = canvases.filter { displayIDs.contains($0.key.displayID) }
-        for surface in Array(autoClearTasks.keys) where !displayIDs.contains(surface.displayID) {
-            autoClearTasks.removeValue(forKey: surface)?.cancel()
+        for (surface, canvas) in canvases where !displayIDs.contains(surface.displayID) {
+            for mark in canvas.marks {
+                autoClearTimers.removeValue(forKey: mark.id)?.task.cancel()
+            }
         }
+        canvases = canvases.filter { displayIDs.contains($0.key.displayID) }
     }
 
     func begin(at point: CGPoint, color: InkColor, width: InkWidth, bounds: CGRect) {
@@ -131,15 +124,15 @@ final class AnnotationSession: ObservableObject {
         guard let surface else { return }
         if eraserPoint != nil {
             erase(to: point, bounds: bounds)
-            if let canvas = canvases[surface], !erasedIndices.isEmpty {
-                let removed = erasedIndices.sorted().map { IndexedMark(index: $0, mark: canvas.marks[$0]) }
-                canvases[surface]?.record(.remove(removed))
+            if let canvas = canvases[surface], !erasedMarkIDs.isEmpty {
+                let removed = canvas.marks.enumerated().compactMap { index, mark in
+                    erasedMarkIDs.contains(mark.id) ? IndexedMark(index: index, mark: mark) : nil
+                }
+                record(.remove(removed), on: surface)
             }
-            scheduleAutoClear(on: surface)
         } else if var mark = pending {
             mark.update(to: point)
             if mark.canCommit { append(mark, to: surface) }
-            scheduleAutoClear(on: surface)
         }
         refresh()
     }
@@ -150,66 +143,72 @@ final class AnnotationSession: ObservableObject {
         guard !cleaned.isEmpty else { return }
         append(DrawingMark(tool: .text, color: color, width: .regular,
                            start: point, text: cleaned, textSize: size), to: surface)
-        scheduleAutoClear(on: surface)
         refresh()
     }
 
     func undo() {
         guard let surface else { return }
-        canvases[surface]?.undo()
-        scheduleAutoClear(on: surface)
+        if let edit = canvases[surface]?.undo() { updateTimers(for: edit, on: surface) }
         refresh()
     }
 
     func redo() {
         guard let surface else { return }
-        canvases[surface]?.redo()
-        scheduleAutoClear(on: surface)
+        if let edit = canvases[surface]?.redo() { updateTimers(for: edit, on: surface) }
         refresh()
     }
 
     func clear() {
-        guard let surface else { return }
-        clear(on: surface)
+        guard let surface, let canvas = canvases[surface], !canvas.marks.isEmpty else { return }
+        let removed = canvas.marks.enumerated().map { IndexedMark(index: $0.offset, mark: $0.element) }
+        record(.remove(removed), on: surface)
+        refresh()
+        inkCleared.send(.manual)
     }
 
-    private func clear(on surface: Surface) {
-        guard let canvas = canvases[surface], !canvas.marks.isEmpty else { return }
-        let removed = canvas.marks.enumerated().map { IndexedMark(index: $0.offset, mark: $0.element) }
-        canvases[surface]?.record(.remove(removed))
-        autoClearTasks.removeValue(forKey: surface)?.cancel()
-        if surface == self.surface { refresh() }
+    private func expireMark(_ id: UUID, on surface: Surface) {
+        guard let canvas = canvases[surface], let index = canvas.marks.firstIndex(where: { $0.id == id }) else { return }
+        record(.remove([IndexedMark(index: index, mark: canvas.marks[index])]), on: surface)
+        if surface == self.surface {
+            erasedMarkIDs.remove(id)
+            refreshCanvasState()
+            inkCleared.send(.automatic)
+        }
     }
 
     private func updateAutoClear(_ delay: AutoClearDelay?) {
         autoClearDelay = delay
-        for task in autoClearTasks.values { task.cancel() }
-        autoClearTasks.removeAll()
-        for surface in canvases.keys { scheduleAutoClear(on: surface) }
+        guard delay != nil else {
+            for timer in autoClearTimers.values { timer.task.cancel() }
+            autoClearTimers.removeAll()
+            return
+        }
+        for (surface, canvas) in canvases {
+            for mark in canvas.marks { scheduleAutoClear(for: mark.id, on: surface) }
+        }
     }
 
-    private func scheduleAutoClear(on surface: Surface) {
-        autoClearTasks.removeValue(forKey: surface)?.cancel()
-        guard let autoClearDelay, let canvas = canvases[surface], !canvas.marks.isEmpty else { return }
-        autoClearTasks[surface] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(autoClearDelay.rawValue))
+    private func scheduleAutoClear(for id: UUID, on surface: Surface) {
+        guard let autoClearDelay else { return }
+        let previousTimer = autoClearTimers.removeValue(forKey: id)
+        previousTimer?.task.cancel()
+        let startedAt = previousTimer?.startedAt ?? ContinuousClock.now
+        let deadline = startedAt.advanced(by: .seconds(autoClearDelay.rawValue))
+        let task = Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
-            autoClearTasks.removeValue(forKey: surface)
-            if surface == self.surface, pending != nil || eraserPoint != nil {
-                // Keep the mark indices stable until the active gesture finishes.
-                scheduleAutoClear(on: surface)
-            } else {
-                clear(on: surface)
-            }
+            autoClearTimers.removeValue(forKey: id)
+            expireMark(id, on: surface)
         }
+        autoClearTimers[id] = AutoClearTimer(startedAt: startedAt, task: task)
     }
 
     private func erase(to point: CGPoint, bounds: CGRect) {
         guard let eraserPoint, let surface else { return }
         let marks = canvases[surface]?.marks ?? []
-        for (index, mark) in marks.enumerated() where !erasedIndices.contains(index) {
+        for mark in marks where !erasedMarkIDs.contains(mark.id) {
             if mark.hitTest(from: eraserPoint, to: point, radius: Self.eraserRadius, bounds: bounds) {
-                erasedIndices.insert(index)
+                erasedMarkIDs.insert(mark.id)
             }
         }
         self.eraserPoint = point
@@ -217,13 +216,31 @@ final class AnnotationSession: ObservableObject {
 
     private func append(_ mark: DrawingMark, to surface: Surface) {
         let index = canvases[surface]?.marks.count ?? 0
-        canvases[surface, default: Canvas()].record(.insert([IndexedMark(index: index, mark: mark)]))
+        record(.insert([IndexedMark(index: index, mark: mark)]), on: surface)
+    }
+
+    private func record(_ edit: CanvasEdit, on surface: Surface) {
+        canvases[surface, default: Canvas()].record(edit)
+        updateTimers(for: edit, on: surface)
+    }
+
+    private func updateTimers(for edit: CanvasEdit, on surface: Surface) {
+        switch edit {
+        case .insert(let entries):
+            for entry in entries { scheduleAutoClear(for: entry.mark.id, on: surface) }
+        case .remove(let entries):
+            for entry in entries { autoClearTimers.removeValue(forKey: entry.mark.id)?.task.cancel() }
+        }
     }
 
     private func refresh() {
         pending = nil
         eraserPoint = nil
-        erasedIndices.removeAll()
+        erasedMarkIDs.removeAll()
+        refreshCanvasState()
+    }
+
+    private func refreshCanvasState() {
         let canvas = surface.flatMap { canvases[$0] }
         markCount = canvas?.marks.count ?? 0
         canUndo = !(canvas?.undoHistory.isEmpty ?? true)
@@ -260,16 +277,19 @@ private struct Canvas {
         redoHistory.removeAll()
     }
 
-    mutating func undo() {
-        guard let edit = undoHistory.popLast() else { return }
-        apply(edit.inverse)
+    mutating func undo() -> CanvasEdit? {
+        guard let edit = undoHistory.popLast() else { return nil }
+        let inverse = edit.inverse
+        apply(inverse)
         redoHistory.append(edit)
+        return inverse
     }
 
-    mutating func redo() {
-        guard let edit = redoHistory.popLast() else { return }
+    mutating func redo() -> CanvasEdit? {
+        guard let edit = redoHistory.popLast() else { return nil }
         apply(edit)
         undoHistory.append(edit)
+        return edit
     }
 
     private mutating func apply(_ edit: CanvasEdit) {

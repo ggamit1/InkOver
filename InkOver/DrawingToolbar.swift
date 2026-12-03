@@ -316,13 +316,6 @@ struct DrawingToolbar: View {
 
     private var boardOptions: some View {
         Menu {
-            Picker("Orientation", selection: $preferences.boardOrientation) {
-                ForEach(BoardOrientation.allCases) { orientation in
-                    Text(orientation.title).tag(orientation)
-                }
-            }
-            .pickerStyle(.inline)
-            Divider()
             Picker("Background", selection: $preferences.boardBackground) {
                 ForEach(BoardBackground.allCases) { background in
                     Text(background.title).tag(background)
@@ -336,7 +329,7 @@ struct DrawingToolbar: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .accessibilityLabel("Board options")
-        .help("Board orientation and background")
+        .help("Board background")
     }
 
     private func action(
@@ -361,7 +354,7 @@ struct DrawingToolbar: View {
         action("Auto-Clear", symbol: "timer", selected: preferences.autoClearEnabled,
                help: preferences.autoClearEnabled
                    ? "Turn off auto-clear"
-                   : "Clear ink after \(preferences.autoClearDelay.title) of inactivity") {
+                   : "Clear each mark \(preferences.autoClearDelay.title) after it’s added") {
             preferences.autoClearEnabled.toggle()
         }
     }
@@ -369,20 +362,23 @@ struct DrawingToolbar: View {
     private var screenshot: some View {
         let screenshotStatus = overlay.screenshotStatus
         return Button(action: overlay.takeScreenshot) {
-            Label(screenshotStatus.title, systemImage: screenshotStatus.symbol)
+            Label("Screenshot", systemImage: screenshotStatus.symbol)
+                .labelStyle(.iconOnly)
                 .font(.system(size: 11, weight: .medium))
-                .frame(width: 82, height: 29)
+                .frame(width: 29, height: 29)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ToolbarButtonStyle())
         .disabled(screenshotStatus == .capturing)
         .accessibilityLabel("Screenshot")
         .accessibilityValue(screenshotStatus.help)
-        .help(screenshotStatus.help)
+        .help(screenshotStatus == .ready ? "Screenshot" : screenshotStatus.help)
     }
 
     private var hide: some View {
-        action("Hide", symbol: "eye.slash", help: "Hide toolbar. Show it from the ScreenInklet menu.",
+        action("Hide", symbol: "eye.slash",
+               help: session.isBoard ? "Hide toolbar. Click Show Toolbar or press Tab to restore it."
+                   : "Hide toolbar. Show it from the ScreenInklet menu.",
                perform: overlay.hideToolbar)
     }
 
@@ -404,17 +400,28 @@ struct DrawingToolbar: View {
     }
 }
 
+struct BoardToolbarButton: View {
+    let onShow: () -> Void
+
+    var body: some View {
+        Button(action: onShow) {
+            Label("Show Toolbar", systemImage: "eye")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(.black.opacity(0.84), in: Capsule())
+                .overlay { Capsule().strokeBorder(.white.opacity(0.25)) }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(ToolbarButtonStyle())
+        .fixedSize()
+        .help("Show the board toolbar (Tab)")
+    }
+}
+
 enum ScreenshotStatus: Equatable {
     case ready, capturing, copied, failed(String)
-
-    var title: String {
-        switch self {
-        case .ready: "Screenshot"
-        case .capturing: "Copying…"
-        case .copied: "Copied"
-        case .failed: "Failed"
-        }
-    }
 
     var symbol: String {
         switch self {

@@ -7,18 +7,26 @@ import SwiftUI
 
 @MainActor
 final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObject {
+    // Full-screen board, toolbar, and cursor ring stack above the system menu bar.
+    static let boardLevel = NSWindow.Level.statusBar.rawValue + 1
+
     @Published private(set) var screenshotStatus: ScreenshotStatus = .ready
 
     private let session: AnnotationSession
     private let preferences: AppPreferences
     private var panel: AnnotationPanel?
     private var toolbarPanel: FloatingPanel?
+    private var showToolbarPanel: FloatingPanel?
+    private var clearBannerPanel: FloatingPanel?
     private weak var canvas: DrawingCanvasView?
     private var toolObserver: AnyCancellable?
+    private var boardObserver: AnyCancellable?
     private var dockObserver: AnyCancellable?
+    private var clearObserver: AnyCancellable?
     private var toolbarArea = CGRect.zero
     private var dragStart: (pointer: CGPoint, origin: CGPoint)?
     private var screenshotTask: Task<Void, Never>?
+    private var clearBannerTask: Task<Void, Never>?
 
     init(session: AnnotationSession, preferences: AppPreferences) {
         self.session = session
@@ -31,9 +39,20 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(stop), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil
         )
-        dockObserver = preferences.$toolbarDock.removeDuplicates().dropFirst().sink { [weak self] dock in
-            self?.updateToolbarDock(dock)
+        dockObserver = Publishers.Merge(
+            preferences.$toolbarDock.removeDuplicates().dropFirst().map { (false, $0) },
+            preferences.$boardToolbarDock.removeDuplicates().dropFirst().map { (true, $0) }
+        ).sink { [weak self] isBoard, dock in self?.updateToolbarDock(dock, isBoard: isBoard) }
+        boardObserver = session.$isBoard.removeDuplicates().dropFirst().sink { [weak self] isBoard in
+            self?.updateBoardMode(isBoard)
         }
+        clearObserver = session.inkCleared.sink { [weak self] reason in
+            self?.showClearBanner(reason)
+        }
+    }
+
+    private static func annotationLevel(isBoard: Bool) -> Int {
+        isBoard ? boardLevel : NSWindow.Level.mainMenu.rawValue - 2
     }
 
     func toggle() {
@@ -50,10 +69,9 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main,
               let displayID = screen.displayID else { return }
 
-        let menuLevel = NSWindow.Level.mainMenu.rawValue
-        let window = AnnotationPanel(frame: screen.frame, title: "ScreenInklet Annotation", level: menuLevel - 2)
-        let visibleArea = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-        let canvas = DrawingCanvasView(session: session, preferences: preferences, visibleArea: visibleArea)
+        let window = AnnotationPanel(frame: screen.frame, title: "ScreenInklet Annotation",
+                                     level: Self.annotationLevel(isBoard: session.isBoard))
+        let canvas = DrawingCanvasView(session: session, preferences: preferences)
         window.contentView = canvas
         window.delegate = self
         window.initialFirstResponder = canvas
@@ -63,6 +81,11 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         window.onHistory = { [weak canvas, weak session] redo in
             guard canvas?.isEditingText == false else { return false }
             if redo { session?.redo() } else { session?.undo() }
+            return true
+        }
+        window.onShowToolbar = { [weak self, weak canvas] in
+            guard let self, session.isBoard, toolbarPanel == nil, canvas?.isEditingText == false else { return false }
+            showToolbar()
             return true
         }
         panel = window
@@ -77,26 +100,32 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
             self?.updateInput(for: tool)
         }
 
-        showToolbar(dock: preferences.toolbarDock)
+        showToolbar()
     }
 
     func toggleToolbar() {
         if panel == nil {
             start()
         } else if toolbarPanel == nil {
-            showToolbar(dock: preferences.toolbarDock)
+            showToolbar()
         } else {
             hideToolbar()
         }
     }
 
-    private func showToolbar(dock: ToolbarDock, animated: Bool = true) {
+    private func showToolbar() {
+        let isBoard = session.isBoard
+        showToolbar(dock: preferences.preferredToolbarDock(isBoard: isBoard), isBoard: isBoard)
+    }
+
+    private func showToolbar(dock: ToolbarDock, isBoard: Bool, animated: Bool = true) {
         guard toolbarPanel == nil, let canvas, let annotationScreen = panel?.screen else { return }
-        let placement = preferences.toolbarPlacement
+        dismissShowToolbarButton()
+        let placement = preferences.toolbarPlacement(isBoard: isBoard)
         let floatingScreen = placement.flatMap { placement in
             NSScreen.screens.first { $0.displayID == placement.displayID }
         }
-        toolbarArea = (floatingScreen ?? annotationScreen).visibleFrame
+        toolbarArea = toolbarBounds(on: floatingScreen ?? annotationScreen, isBoard: isBoard)
         let toolbar = ToolbarHostingView(rootView: DrawingToolbar(
             session: session, preferences: preferences, overlay: self, dock: dock, availableSize: toolbarArea.size,
             onBoard: { [weak canvas, weak session] in
@@ -106,52 +135,77 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         ))
         toolbar.sizingOptions = .intrinsicContentSize
         let size = toolbar.fittingSize
-        let origin = toolbarOrigin(for: size, dock: dock, position: floatingScreen == nil ? nil : placement?.position)
+        let origin = Self.toolbarOrigin(for: size, dock: dock, position: floatingScreen == nil ? nil : placement?.position,
+                                        in: toolbarArea)
         let frame = CGRect(origin: origin, size: size)
         let toolbarPanel = FloatingPanel(frame: frame, title: "ScreenInklet Toolbar",
-                                         level: NSWindow.Level.mainMenu.rawValue - 1)
+                                         level: Self.annotationLevel(isBoard: isBoard) + 1)
         toolbarPanel.contentView = toolbar
         self.toolbarPanel = toolbarPanel
         session.isToolbarVisible = true
-        if animated { revealToolbar(toolbarPanel) } else { toolbarPanel.orderFrontRegardless() }
+        if animated { revealPanel(toolbarPanel) } else { toolbarPanel.orderFrontRegardless() }
+    }
+
+    private func updateBoardMode(_ isBoard: Bool) {
+        guard let panel else { return }
+        dismissClearBanner()
+        panel.level = NSWindow.Level(rawValue: Self.annotationLevel(isBoard: isBoard))
+        if toolbarPanel != nil {
+            rebuildToolbar(dock: preferences.preferredToolbarDock(isBoard: isBoard), isBoard: isBoard)
+        } else if isBoard {
+            showBoardToolbarButton()
+        } else {
+            dismissShowToolbarButton()
+        }
     }
 
     func resetToolbarPosition() {
-        updateToolbarDock(preferences.toolbarDock)
+        let isBoard = session.isAnnotating && session.isBoard
+        updateToolbarDock(preferences.preferredToolbarDock(isBoard: isBoard), isBoard: isBoard)
     }
 
-    private func updateToolbarDock(_ dock: ToolbarDock) {
-        preferences.toolbarPlacement = nil
-        rebuildToolbar(dock: dock)
+    private func updateToolbarDock(_ dock: ToolbarDock, isBoard: Bool) {
+        preferences.setToolbarPlacement(nil, isBoard: isBoard)
+        guard session.isBoard == isBoard else { return }
+        rebuildToolbar(dock: dock, isBoard: isBoard)
     }
 
-    private func rebuildToolbar(dock: ToolbarDock) {
+    private func rebuildToolbar(dock: ToolbarDock, isBoard: Bool) {
         dragStart = nil
         guard let toolbarPanel else { return }
         self.toolbarPanel = nil
         toolbarPanel.close()
-        showToolbar(dock: dock, animated: false)
+        showToolbar(dock: dock, isBoard: isBoard, animated: false)
     }
 
-    private func toolbarOrigin(for size: CGSize, dock: ToolbarDock, position: CGPoint?) -> CGPoint {
+    private func toolbarBounds(on screen: NSScreen, isBoard: Bool) -> CGRect {
+        guard isBoard, screen.displayID == panel?.screen?.displayID else { return screen.visibleFrame }
+        let frame = screen.frame
+        let insets = screen.safeAreaInsets
+        return CGRect(x: frame.minX + insets.left, y: frame.minY + insets.bottom,
+                      width: frame.width - insets.left - insets.right,
+                      height: frame.height - insets.bottom - insets.top)
+    }
+
+    private static func toolbarOrigin(for size: CGSize, dock: ToolbarDock, position: CGPoint?, in area: CGRect) -> CGPoint {
         if let position {
-            return CGPoint(x: toolbarArea.minX + position.x * max(0, toolbarArea.width - size.width),
-                           y: toolbarArea.minY + position.y * max(0, toolbarArea.height - size.height))
+            return CGPoint(x: area.minX + position.x * max(0, area.width - size.width),
+                           y: area.minY + position.y * max(0, area.height - size.height))
         }
-        let centerX = toolbarArea.midX - size.width / 2
+        let centerX = area.midX - size.width / 2
         let inset: CGFloat = 10
         let origin: CGPoint
         switch dock {
         case .top:
-            origin = CGPoint(x: centerX, y: toolbarArea.maxY - size.height - inset)
+            origin = CGPoint(x: centerX, y: area.maxY - size.height - inset)
         case .bottom:
-            origin = CGPoint(x: centerX, y: toolbarArea.minY + inset)
+            origin = CGPoint(x: centerX, y: area.minY + inset)
         case .left:
-            origin = CGPoint(x: toolbarArea.minX + inset, y: toolbarArea.midY - size.height / 2)
+            origin = CGPoint(x: area.minX + inset, y: area.midY - size.height / 2)
         case .right:
-            origin = CGPoint(x: toolbarArea.maxX - size.width - inset, y: toolbarArea.midY - size.height / 2)
+            origin = CGPoint(x: area.maxX - size.width - inset, y: area.midY - size.height / 2)
         }
-        return clampedToolbarOrigin(origin, size: size)
+        return clampedToolbarOrigin(origin, size: size, in: area)
     }
 
     @objc func stop() {
@@ -160,6 +214,8 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         screenshotTask?.cancel()
         screenshotTask = nil
         screenshotStatus = .ready
+        dismissClearBanner()
+        dismissShowToolbarButton()
         toolObserver = nil
         canvas?.cancelText()
         panel.delegate = nil
@@ -189,19 +245,72 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         }
     }
 
-    private func revealToolbar(_ toolbar: NSWindow) {
+    private func revealPanel(_ window: NSWindow) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            toolbar.orderFrontRegardless()
+            window.orderFrontRegardless()
             return
         }
 
-        toolbar.alphaValue = 0
-        toolbar.orderFrontRegardless()
+        window.alphaValue = 0
+        window.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.20
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            toolbar.animator().alphaValue = 1
+            window.animator().alphaValue = 1
         }
+    }
+
+    private func showClearBanner(_ reason: InkClearReason) {
+        guard let panel, let screen = panel.screen else { return }
+        let message = reason == .automatic ? "Ink cleared automatically" : "Ink cleared"
+        guard clearBannerPanel?.title != message else { return }
+        dismissClearBanner()
+
+        let content = NSHostingView(rootView: Label(message, systemImage: reason == .automatic ? "timer" : "checkmark")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.88), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.22)) }
+            .fixedSize()
+            .accessibilityHidden(true))
+        let size = content.fittingSize
+        let area = screen.visibleFrame
+        let inset: CGFloat = 14
+        var frame = CGRect(x: area.midX - size.width / 2, y: area.maxY - size.height - inset,
+                           width: size.width, height: size.height)
+        if let toolbar = toolbarPanel?.frame.insetBy(dx: -8, dy: -8), frame.intersects(toolbar) {
+            frame.origin.y = max(area.minY + inset, toolbar.minY - size.height)
+        }
+
+        let banner = FloatingPanel(frame: frame, title: message, level: panel.level.rawValue + 1)
+        banner.contentView = content
+        banner.ignoresMouseEvents = true
+        clearBannerPanel = banner
+        revealPanel(banner)
+        AccessibilityNotification.Announcement(message).post()
+
+        clearBannerTask = Task { [weak self, weak banner] in
+            try? await Task.sleep(for: .seconds(1.8))
+            guard !Task.isCancelled, let self, let banner else { return }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                await NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.20
+                    context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                    banner.animator().alphaValue = 0
+                }
+                guard !Task.isCancelled else { return }
+            }
+            dismissClearBanner()
+        }
+    }
+
+    private func dismissClearBanner() {
+        clearBannerTask?.cancel()
+        clearBannerTask = nil
+        clearBannerPanel?.close()
+        clearBannerPanel = nil
     }
 
     func hideToolbar() {
@@ -210,6 +319,7 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         dragStart = nil
         session.isToolbarVisible = false
         toolbar.ignoresMouseEvents = true
+        if session.isBoard { showBoardToolbarButton() }
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             toolbar.close()
             return
@@ -222,6 +332,24 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         } completionHandler: {
             Task { @MainActor in toolbar.close() }
         }
+    }
+
+    private func showBoardToolbarButton() {
+        guard showToolbarPanel == nil, let screen = panel?.screen else { return }
+        let content = ToolbarHostingView(rootView: BoardToolbarButton { [weak self] in self?.showToolbar() })
+        let size = content.fittingSize
+        let area = toolbarBounds(on: screen, isBoard: true)
+        let origin = Self.toolbarOrigin(for: size, dock: .bottom, position: nil, in: area)
+        let buttonPanel = FloatingPanel(frame: CGRect(origin: origin, size: size), title: "Show Toolbar",
+                                        level: Self.boardLevel + 1)
+        buttonPanel.contentView = content
+        showToolbarPanel = buttonPanel
+        revealPanel(buttonPanel)
+    }
+
+    private func dismissShowToolbarButton() {
+        showToolbarPanel?.close()
+        showToolbarPanel = nil
     }
 
     func moveToolbar(with event: NSEvent) {
@@ -245,23 +373,24 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
               let displayID = screen.displayID else { return }
 
         let previousSize = toolbarArea.size
-        toolbarArea = screen.visibleFrame
-        let origin = clampedToolbarOrigin(proposed, size: toolbarPanel.frame.size)
+        let isBoard = session.isBoard
+        toolbarArea = toolbarBounds(on: screen, isBoard: isBoard)
+        let origin = Self.clampedToolbarOrigin(proposed, size: toolbarPanel.frame.size, in: toolbarArea)
         let travelX = max(0, toolbarArea.width - toolbarPanel.frame.width)
         let travelY = max(0, toolbarArea.height - toolbarPanel.frame.height)
         let position = CGPoint(x: travelX > 0 ? (origin.x - toolbarArea.minX) / travelX : 0.5,
                                y: travelY > 0 ? (origin.y - toolbarArea.minY) / travelY : 0.5)
-        preferences.toolbarPlacement = ToolbarPlacement(displayID: displayID, position: position)
+        preferences.setToolbarPlacement(ToolbarPlacement(displayID: displayID, position: position), isBoard: isBoard)
         if previousSize == toolbarArea.size {
             toolbarPanel.setFrameOrigin(origin)
         } else {
-            rebuildToolbar(dock: preferences.toolbarDock)
+            rebuildToolbar(dock: preferences.preferredToolbarDock(isBoard: isBoard), isBoard: isBoard)
         }
     }
 
-    private func clampedToolbarOrigin(_ origin: CGPoint, size: CGSize) -> CGPoint {
-        let x = min(max(origin.x, toolbarArea.minX), max(toolbarArea.minX, toolbarArea.maxX - size.width))
-        let y = min(max(origin.y, toolbarArea.minY), max(toolbarArea.minY, toolbarArea.maxY - size.height))
+    private static func clampedToolbarOrigin(_ origin: CGPoint, size: CGSize, in area: CGRect) -> CGPoint {
+        let x = min(max(origin.x, area.minX), max(area.minX, area.maxX - size.width))
+        let y = min(max(origin.y, area.minY), max(area.minY, area.maxY - size.height))
         return CGPoint(x: x, y: y)
     }
 
@@ -303,7 +432,10 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
         guard panel === self.panel, let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw ScreenshotError.unavailable
         }
-        let excluded = content.windows.filter { $0.windowID == CGWindowID(toolbarPanel?.windowNumber ?? 0) }
+        let overlayIDs = [toolbarPanel, showToolbarPanel, clearBannerPanel].compactMap { window in
+            window.flatMap { CGWindowID(exactly: $0.windowNumber) }
+        }
+        let excluded = content.windows.filter { overlayIDs.contains($0.windowID) }
         let filter = SCContentFilter(display: display, excludingWindows: excluded)
         let configuration = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
@@ -369,13 +501,14 @@ private class FloatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private final class ToolbarHostingView: NSHostingView<DrawingToolbar> {
+private final class ToolbarHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 private final class AnnotationPanel: FloatingPanel {
     var onExit: (() -> Void)?
     var onHistory: ((Bool) -> Bool)?
+    var onShowToolbar: (() -> Bool)?
 
     override var canBecomeKey: Bool { !ignoresMouseEvents }
 
@@ -384,6 +517,9 @@ private final class AnnotationPanel: FloatingPanel {
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if event.keyCode == UInt16(kVK_Escape), modifiers.isEmpty {
                 onExit?()
+                return
+            }
+            if event.keyCode == UInt16(kVK_Tab), modifiers.isEmpty, !event.isARepeat, onShowToolbar?() == true {
                 return
             }
             let historyShortcut = modifiers == .command || modifiers == [.command, .shift]

@@ -287,6 +287,10 @@
     .tour-split.settings { grid-template-columns: minmax(0, 27rem) minmax(0, 25rem); }
     .tour-copy h3 + p { margin-top: .65rem; }
     .tour-copy p + h3 { margin-top: 1.3rem; }
+    .board-preview { margin-top: .75rem; color: var(--muted); font-size: .93rem; }
+    .board-preview summary { cursor: pointer; }
+    .board-preview .tour-visual { margin-top: .65rem; }
+    .board-preview + h3 { margin-top: 1.3rem; }
     .tool-comparison {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -336,7 +340,7 @@
         <h1>Draw on your Mac screen.</h1>
         <p>Use ScreenInklet to highlight code, point out details, or sketch while you present.</p>
         <div class="hero-actions">
-          <a class="primary-link" href="Distribution/ScreenInklet-0.1.0.dmg" download>Download for macOS</a>
+          <a class="primary-link" href="Distribution/ScreenInklet-0.2.0.dmg" download>Download for macOS</a>
           <a class="text-link" href="#practice">Try the practice canvas</a>
         </div>
       </div>
@@ -376,8 +380,8 @@
       <div class="tour-panel" id="toolbar">
         <figure class="tour-visual">
           <div class="toolbar-scroll" tabindex="0" role="region" aria-label="Horizontal toolbar screenshot">
-            <img src="tutorial-assets/toolbar.jpg" width="3644" height="252" loading="lazy"
-                 alt="Horizontal ScreenInklet toolbar with drawing tools, ink controls, Board, Ring, Auto-Clear, Screenshot, Hide, and Done">
+            <img src="tutorial-assets/toolbar.jpg" width="3428" height="222" loading="lazy"
+                 alt="Horizontal ScreenInklet toolbar with drawing tools, ink controls, Board, Ring, Auto-Clear, the camera icon, Hide, and Done">
           </div>
           <figcaption>
             <span>The horizontal toolbar on macOS</span>
@@ -395,11 +399,11 @@
           </div>
           <div>
             <h3>Clear automatically</h3>
-            <p>Turn on <strong>Auto-Clear</strong> to remove ink after 10 seconds of inactivity by default. Use <strong>Undo</strong> to recover the marks.</p>
+            <p><strong>Auto-Clear</strong> is on by default. Each mark disappears 3 seconds after you finish adding it. Use <strong>Undo</strong> to recover a mark cleared by its timer.</p>
           </div>
           <div>
             <h3>Capture the display</h3>
-            <p>Click <strong>Screenshot</strong> to copy the annotated display. Paste it with <kbd>⌘V</kbd>. macOS may ask for screen recording permission.</p>
+            <p>Hover over the camera icon to see <strong>Screenshot</strong>. Click it to copy the annotated display, then paste it with <kbd>⌘V</kbd>. macOS may ask for screen recording permission.</p>
           </div>
         </div>
       </div>
@@ -407,28 +411,37 @@
       <div class="tour-panel tour-split" id="board">
         <figure class="tour-visual">
           <img src="tutorial-assets/drawing-board.jpg" width="1924" height="1148" loading="lazy"
-               alt="Dark ScreenInklet drawing board with colored boxes labeled Sketch, Record, and Share">
+               alt="Full-screen dark board with boxes labeled Sketch, Record, and Share and the toolbar docked along the bottom">
         </figure>
         <div class="tour-copy">
           <h3>Sketch on a separate board</h3>
-          <p>Click <strong>Board</strong> to switch from your screen to a separate canvas. Open <strong>Options</strong> to choose a horizontal or vertical page and a dark or white background.</p>
+          <p>Click <strong>Board</strong> to open a drawing canvas that fills the display. The board toolbar starts at the bottom. Open <strong>Options</strong> to choose a dark or white background. If you hide the toolbar, click <strong>Show Toolbar</strong> at the bottom or press <kbd>Tab</kbd> to bring it back.</p>
+          <details class="board-preview">
+            <summary>See the board with the toolbar hidden</summary>
+            <figure class="tour-visual">
+              <a href="tutorial-assets/board-toolbar-hidden.jpg">
+                <img src="tutorial-assets/board-toolbar-hidden.jpg" width="1924" height="1148" loading="lazy"
+                     alt="The board with a single Show Toolbar button at the bottom center">
+              </a>
+            </figure>
+          </details>
           <h3>Return to your screen</h3>
-          <p>Click <strong>Board</strong> again to return to your screen annotations. Your board keeps its marks for the current session. When Auto-Clear is on, the board has its own timer.</p>
+          <p>Click <strong>Board</strong> again to return to your screen annotations. Marks on the board and screen each keep their own countdown when Auto-Clear is on.</p>
         </div>
       </div>
 
       <div class="tour-panel tour-split settings" id="settings">
         <figure class="tour-visual">
-          <img src="tutorial-assets/settings.png" width="870" height="1524" loading="lazy"
-               alt="ScreenInklet settings showing toolbar position, a 10-second Auto-Clear delay, board options, and cursor ring controls">
+          <img src="tutorial-assets/settings.png" width="870" height="1264" loading="lazy"
+               alt="ScreenInklet settings showing 3-second Auto-Clear, the screen toolbar set to Right, and the board toolbar set to Bottom">
         </figure>
         <div class="tour-copy">
           <h3>Change the Auto-Clear delay</h3>
-          <p>Open <strong>Settings</strong> from the menu bar to choose a delay of 5, 10, 30, or 60 seconds.</p>
+          <p>Open <strong>Settings</strong> from the menu bar to choose a delay from 1 to 10 seconds, or choose 15, 20, 25, or 30 seconds.</p>
           <h3>Highlight the pointer</h3>
           <p>Use <strong>Ring</strong> in the toolbar or <strong>Cursor Ring</strong> in the menu bar. Set the color and diameter in Settings. The ring can stay on between annotation sessions.</p>
           <h3>Bring back the toolbar</h3>
-          <p>Use <strong>Hide</strong> for a clear view and <strong>Show Toolbar</strong> in the menu bar to restore it.</p>
+          <p>Use <strong>Hide</strong> for a clear view. Choose <strong>Show Toolbar</strong> from the menu bar during screen annotation or from the bottom of the board.</p>
         </div>
       </div>
     </section>
@@ -685,7 +698,7 @@
     let activeStroke = null;
     let activePointer = null;
     let autoClear = false;
-    let autoClearTimer;
+    const autoClearTimers = new Map();
     const undoHistory = [];
 
     function renderStroke(stroke) {
@@ -725,17 +738,27 @@
     function setMarks(nextMarks) {
       undoHistory.push(marks);
       marks = nextMarks;
-      scheduleAutoClear();
+      updateAutoClearTimers();
       render();
     }
 
-    function scheduleAutoClear() {
-      window.clearTimeout(autoClearTimer);
-      if (!autoClear || !marks.length || activeStroke) return;
-      autoClearTimer = window.setTimeout(() => {
-        setMarks([]);
-        hint.textContent = "Auto-Clear removed the ink. Choose Undo to restore it.";
-      }, 10000);
+    function updateAutoClearTimers() {
+      const visibleMarks = new Set(marks);
+      for (const [mark, timer] of autoClearTimers) {
+        if (autoClear && visibleMarks.has(mark)) continue;
+        window.clearTimeout(timer);
+        autoClearTimers.delete(mark);
+      }
+      if (!autoClear) return;
+      for (const mark of visibleMarks) {
+        if (autoClearTimers.has(mark)) continue;
+        const timer = window.setTimeout(() => {
+          autoClearTimers.delete(mark);
+          setMarks(marks.filter(other => other !== mark));
+          hint.textContent = "Auto-Clear removed a mark. Choose Undo to restore it.";
+        }, 3000);
+        autoClearTimers.set(mark, timer);
+      }
     }
 
     function pointFrom(event) {
@@ -788,8 +811,8 @@
       autoClearButton.addEventListener("click", () => {
         autoClear = !autoClear;
         autoClearButton.setAttribute("aria-pressed", autoClear);
-        scheduleAutoClear();
-        hint.textContent = autoClear ? "Ink clears after 10 seconds without drawing." : "Auto-Clear is off.";
+        updateAutoClearTimers();
+        hint.textContent = autoClear ? "Each mark clears 3 seconds after you finish drawing it." : "Auto-Clear is off.";
       });
       document.querySelector("#example").addEventListener("click", () => {
         if (marks !== example) setMarks(example);
@@ -797,7 +820,7 @@
       });
       undoButton.addEventListener("click", () => {
         marks = undoHistory.pop();
-        scheduleAutoClear();
+        updateAutoClearTimers();
         hint.textContent = "Last change undone.";
         render();
       });
@@ -809,7 +832,6 @@
         if (tool === "pointer" || activePointer !== null || event.button !== 0) return;
         activePointer = event.pointerId;
         activeStroke = { tool, color: ink, points: [pointFrom(event)] };
-        scheduleAutoClear();
         canvas.setPointerCapture(activePointer);
         render();
       });
@@ -832,7 +854,6 @@
           setMarks([...marks, stroke]);
           hint.textContent = "Mark added. Choose Undo to remove it.";
         } else {
-          scheduleAutoClear();
           render();
         }
       });
@@ -840,7 +861,6 @@
         if (event.pointerId !== activePointer) return;
         activeStroke = null;
         activePointer = null;
-        scheduleAutoClear();
         render();
       }
       canvas.addEventListener("pointercancel", cancelStroke);

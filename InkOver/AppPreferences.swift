@@ -66,26 +66,23 @@ struct ToolbarPlacement {
 }
 
 enum AutoClearDelay: Int, CaseIterable, Identifiable {
+    case oneSecond = 1
+    case twoSeconds = 2
+    case threeSeconds = 3
+    case fourSeconds = 4
     case fiveSeconds = 5
+    case sixSeconds = 6
+    case sevenSeconds = 7
+    case eightSeconds = 8
+    case nineSeconds = 9
     case tenSeconds = 10
+    case fifteenSeconds = 15
+    case twentySeconds = 20
+    case twentyFiveSeconds = 25
     case thirtySeconds = 30
-    case oneMinute = 60
 
     var id: Self { self }
-    var title: String { "\(rawValue) seconds" }
-}
-
-enum BoardOrientation: String, CaseIterable, Identifiable {
-    case horizontal, vertical
-
-    var id: Self { self }
-    var title: String { rawValue.capitalized }
-    var size: CGSize {
-        switch self {
-        case .horizontal: CGSize(width: 960, height: 600)
-        case .vertical: CGSize(width: 600, height: 960)
-        }
-    }
+    var title: String { self == .oneSecond ? "1 second" : "\(rawValue) seconds" }
 }
 
 enum BoardBackground: String, CaseIterable, Identifiable {
@@ -110,9 +107,10 @@ final class AppPreferences: ObservableObject {
         static let inkTextSize = "inkTextSize"
         static let toolbarDock = "toolbarDock"
         static let toolbarPlacement = "toolbarPlacement"
+        static let boardToolbarDock = "boardToolbarDock"
+        static let boardToolbarPlacement = "boardToolbarPlacement"
         static let autoClearEnabled = "autoClearEnabled"
         static let autoClearDelay = "autoClearDelay"
-        static let boardOrientation = "boardOrientation"
         static let boardBackground = "boardBackground"
         static let ringEnabled = "ringEnabled"
         static let ringColor = "ringColor"
@@ -139,24 +137,33 @@ final class AppPreferences: ObservableObject {
         didSet { defaults.set(toolbarDock.rawValue, forKey: Key.toolbarDock) }
     }
 
-    var toolbarPlacement: ToolbarPlacement? {
-        get {
-            guard let saved = defaults.dictionary(forKey: Key.toolbarPlacement),
-                  let display = saved["display"] as? UInt32,
-                  let x = saved["x"] as? Double, (0...1).contains(x),
-                  let y = saved["y"] as? Double, (0...1).contains(y) else { return nil }
-            return ToolbarPlacement(displayID: display, position: CGPoint(x: x, y: y))
-        }
-        set {
-            if let newValue {
-                defaults.set([
-                    "display": newValue.displayID,
-                    "x": newValue.position.x,
-                    "y": newValue.position.y
-                ] as [String: Any], forKey: Key.toolbarPlacement)
-            } else {
-                defaults.removeObject(forKey: Key.toolbarPlacement)
-            }
+    @Published var boardToolbarDock: ToolbarDock {
+        didSet { defaults.set(boardToolbarDock.rawValue, forKey: Key.boardToolbarDock) }
+    }
+
+    func preferredToolbarDock(isBoard: Bool) -> ToolbarDock {
+        isBoard ? boardToolbarDock : toolbarDock
+    }
+
+    func toolbarPlacement(isBoard: Bool) -> ToolbarPlacement? {
+        let key = isBoard ? Key.boardToolbarPlacement : Key.toolbarPlacement
+        guard let saved = defaults.dictionary(forKey: key),
+              let display = saved["display"] as? UInt32,
+              let x = saved["x"] as? Double, (0...1).contains(x),
+              let y = saved["y"] as? Double, (0...1).contains(y) else { return nil }
+        return ToolbarPlacement(displayID: display, position: CGPoint(x: x, y: y))
+    }
+
+    func setToolbarPlacement(_ placement: ToolbarPlacement?, isBoard: Bool) {
+        let key = isBoard ? Key.boardToolbarPlacement : Key.toolbarPlacement
+        if let placement {
+            defaults.set([
+                "display": placement.displayID,
+                "x": placement.position.x,
+                "y": placement.position.y
+            ] as [String: Any], forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
         }
     }
 
@@ -166,10 +173,6 @@ final class AppPreferences: ObservableObject {
 
     @Published var autoClearDelay: AutoClearDelay {
         didSet { defaults.set(autoClearDelay.rawValue, forKey: Key.autoClearDelay) }
-    }
-
-    @Published var boardOrientation: BoardOrientation {
-        didSet { defaults.set(boardOrientation.rawValue, forKey: Key.boardOrientation) }
     }
 
     @Published var boardBackground: BoardBackground {
@@ -194,9 +197,10 @@ final class AppPreferences: ObservableObject {
         inkWidth = InkWidth(rawValue: defaults.integer(forKey: Key.inkWidth)) ?? .regular
         inkTextSize = InkTextSize(rawValue: defaults.integer(forKey: Key.inkTextSize)) ?? .medium
         toolbarDock = ToolbarDock(rawValue: defaults.string(forKey: Key.toolbarDock) ?? "") ?? .right
-        autoClearEnabled = defaults.bool(forKey: Key.autoClearEnabled)
-        autoClearDelay = AutoClearDelay(rawValue: defaults.integer(forKey: Key.autoClearDelay)) ?? .tenSeconds
-        boardOrientation = BoardOrientation(rawValue: defaults.string(forKey: Key.boardOrientation) ?? "") ?? .horizontal
+        boardToolbarDock = ToolbarDock(rawValue: defaults.string(forKey: Key.boardToolbarDock) ?? "") ?? .bottom
+        autoClearEnabled = defaults.object(forKey: Key.autoClearEnabled) as? Bool ?? true
+        let savedDelay = defaults.integer(forKey: Key.autoClearDelay)
+        autoClearDelay = savedDelay == 60 ? .thirtySeconds : AutoClearDelay(rawValue: savedDelay) ?? .threeSeconds
         boardBackground = BoardBackground(rawValue: defaults.string(forKey: Key.boardBackground) ?? "") ?? .dark
         ringEnabled = defaults.bool(forKey: Key.ringEnabled)
         ringColor = InkColor(rawValue: defaults.string(forKey: Key.ringColor) ?? "") ?? .amber

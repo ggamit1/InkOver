@@ -9,8 +9,18 @@ final class CursorRingController {
     private var observers = Set<AnyCancellable>()
     private var diameter = 44.0
     private var color = InkColor.amber
+    private var level = NSWindow.Level.statusBar
 
-    func observe(_ preferences: AppPreferences) {
+    func observe(_ preferences: AppPreferences, session: AnnotationSession) {
+        session.$isAnnotating.combineLatest(session.$isBoard)
+            .map { isAnnotating, isBoard in isAnnotating && isBoard }
+            .removeDuplicates()
+            .sink { [weak self] isFullScreen in
+                guard let self else { return }
+                level = isFullScreen ? NSWindow.Level(rawValue: OverlayWindowController.boardLevel + 2) : .statusBar
+                window?.level = level
+            }.store(in: &observers)
+
         preferences.$ringDiameter.removeDuplicates().sink { [weak self] value in
             self?.diameter = value
             self?.updatePosition()
@@ -43,7 +53,7 @@ final class CursorRingController {
         window.hasShadow = false
         window.ignoresMouseEvents = true
         window.isExcludedFromWindowsMenu = true
-        window.level = .statusBar
+        window.level = level
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         self.window = window
         self.ring = ring

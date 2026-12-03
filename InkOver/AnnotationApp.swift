@@ -35,7 +35,7 @@ final class ScreenInkletDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        ring.observe(preferences)
+        ring.observe(preferences, session: session)
         session.shortcutError = shortcut.register { [weak self] in self?.overlay.toggle() }
     }
 
@@ -77,7 +77,8 @@ private struct StatusMenu: View {
         Divider()
         Button(session.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar", action: delegate.overlay.toggleToolbar)
         Menu("Toolbar Position") {
-            Picker("Toolbar Position", selection: $preferences.toolbarDock) {
+            Picker("Toolbar Position", selection: session.isAnnotating && session.isBoard
+                   ? $preferences.boardToolbarDock : $preferences.toolbarDock) {
                 ForEach(ToolbarDock.allCases) { dock in
                     Text(dock.title).tag(dock)
                 }

@@ -42,9 +42,9 @@ struct PreferencesView: View {
             }
 
             Section("Board") {
-                Picker("Orientation", selection: $preferences.boardOrientation) {
-                    ForEach(BoardOrientation.allCases) { orientation in
-                        Text(orientation.title).tag(orientation)
+                Picker("Toolbar position", selection: $preferences.boardToolbarDock) {
+                    ForEach(ToolbarDock.allCases) { dock in
+                        Text(dock.title).tag(dock)
                     }
                 }
                 .pickerStyle(.segmented)

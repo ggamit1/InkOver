@@ -23,6 +23,7 @@ enum DrawingTool: String, CaseIterable, Identifiable {
 }
 
 struct DrawingMark {
+    let id = UUID()
     let tool: DrawingTool
     let color: InkColor
     let width: InkWidth
@@ -151,15 +152,6 @@ struct DrawingMark {
         let stroke = path.copy(strokingWithWidth: lineWidth + 2 * radius, lineCap: .round,
                                lineJoin: .round, miterLimit: 2)
         return locations.contains { stroke.contains($0) }
-    }
-
-    var artworkBounds: CGRect {
-        if tool == .text {
-            let size = measuredText(maxWidth: 400).size
-            return CGRect(x: start.x, y: start.y - size.height, width: size.width, height: size.height)
-        }
-        let geometry = points.count == 1 ? CGRect(origin: start, size: .zero) : outline.boundingBoxOfPath
-        return geometry.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
     }
 
     private func textLayout(in bounds: CGRect) -> (content: NSAttributedString, frame: CGRect) {
