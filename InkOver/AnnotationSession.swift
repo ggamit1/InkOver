@@ -21,6 +21,7 @@ final class AnnotationSession: ObservableObject {
     private(set) var pending: DrawingMark?
     private(set) var eraserPoint: CGPoint?
     private var erasedMarkIDs: Set<UUID> = []
+    private var markDrag: MarkDrag?
     private var previousDrawingTool: DrawingTool = .pen
     private var displayID: CGDirectDisplayID?
     private var canvases: [Surface: Canvas] = [:]
@@ -42,6 +43,17 @@ final class AnnotationSession: ObservableObject {
         let isBoard: Bool
     }
 
+    private struct MarkDrag {
+        let surface: Surface
+        let original: DrawingMark
+        let origin: CGPoint
+        var preview: DrawingMark
+
+        func mark(at point: CGPoint, in bounds: CGRect) -> DrawingMark {
+            original.moved(by: CGVector(dx: point.x - origin.x, dy: point.y - origin.y), in: bounds)
+        }
+    }
+
     private struct AutoClearTimer {
         let startedAt: ContinuousClock.Instant
         let task: Task<Void, Never>
@@ -53,6 +65,9 @@ final class AnnotationSession: ObservableObject {
 
     var marks: [DrawingMark] {
         guard let surface, let canvas = canvases[surface] else { return [] }
+        if let markDrag, markDrag.surface == surface {
+            return canvas.marks.map { $0.id == markDrag.original.id ? markDrag.preview : $0 }
+        }
         guard !erasedMarkIDs.isEmpty else { return canvas.marks }
         return canvas.marks.filter { !erasedMarkIDs.contains($0.id) }
     }
@@ -98,8 +113,16 @@ final class AnnotationSession: ObservableObject {
     }
 
     func begin(at point: CGPoint, color: InkColor, width: InkWidth, bounds: CGRect) {
-        guard surface != nil else { return }
+        guard let surface else { return }
         switch tool {
+        case .move:
+            let marks = (canvases[surface]?.marks ?? []).reversed()
+            let hit = marks.first { $0.hitTest(from: point, to: point, radius: 6, bounds: bounds) }
+                ?? marks.first { $0.containsInterior(point) }
+            if let mark = hit {
+                markDrag = MarkDrag(surface: surface, original: mark, origin: point, preview: mark)
+                autoClearTimers[mark.id]?.task.cancel()
+            }
         case .eraser:
             eraserPoint = point
             erase(to: point, bounds: bounds)
@@ -112,7 +135,10 @@ final class AnnotationSession: ObservableObject {
     }
 
     func drag(to point: CGPoint, bounds: CGRect) {
-        if eraserPoint != nil {
+        if var drag = markDrag {
+            drag.preview = drag.mark(at: point, in: bounds)
+            markDrag = drag
+        } else if eraserPoint != nil {
             erase(to: point, bounds: bounds)
         } else {
             pending?.update(to: point)
@@ -122,7 +148,13 @@ final class AnnotationSession: ObservableObject {
 
     func end(at point: CGPoint, bounds: CGRect) {
         guard let surface else { return }
-        if eraserPoint != nil {
+        if let drag = markDrag {
+            let moved = drag.mark(at: point, in: bounds)
+            if moved.start != drag.original.start {
+                autoClearTimers.removeValue(forKey: moved.id)
+                record(.move(from: drag.original, to: moved), on: surface)
+            }
+        } else if eraserPoint != nil {
             erase(to: point, bounds: bounds)
             if let canvas = canvases[surface], !erasedMarkIDs.isEmpty {
                 let removed = canvas.marks.enumerated().compactMap { index, mark in
@@ -189,7 +221,7 @@ final class AnnotationSession: ObservableObject {
     }
 
     private func scheduleAutoClear(for id: UUID, on surface: Surface) {
-        guard let autoClearDelay else { return }
+        guard let autoClearDelay, id != markDrag?.original.id else { return }
         let previousTimer = autoClearTimers.removeValue(forKey: id)
         previousTimer?.task.cancel()
         let startedAt = previousTimer?.startedAt ?? ContinuousClock.now
@@ -230,6 +262,8 @@ final class AnnotationSession: ObservableObject {
             for entry in entries { scheduleAutoClear(for: entry.mark.id, on: surface) }
         case .remove(let entries):
             for entry in entries { autoClearTimers.removeValue(forKey: entry.mark.id)?.task.cancel() }
+        case .move:
+            break
         }
     }
 
@@ -237,6 +271,12 @@ final class AnnotationSession: ObservableObject {
         pending = nil
         eraserPoint = nil
         erasedMarkIDs.removeAll()
+        if let drag = markDrag {
+            markDrag = nil
+            if canvases[drag.surface]?.marks.contains(where: { $0.id == drag.original.id }) == true {
+                scheduleAutoClear(for: drag.original.id, on: drag.surface)
+            }
+        }
         refreshCanvasState()
     }
 
@@ -257,11 +297,13 @@ private struct IndexedMark {
 private enum CanvasEdit {
     case insert([IndexedMark])
     case remove([IndexedMark])
+    case move(from: DrawingMark, to: DrawingMark)
 
     var inverse: Self {
         switch self {
         case .insert(let marks): .remove(marks)
         case .remove(let marks): .insert(marks)
+        case .move(let original, let moved): .move(from: moved, to: original)
         }
     }
 }
@@ -298,6 +340,10 @@ private struct Canvas {
             for entry in entries { marks.insert(entry.mark, at: entry.index) }
         case .remove(let entries):
             for entry in entries.reversed() { marks.remove(at: entry.index) }
+        case .move(_, let mark):
+            if let index = marks.firstIndex(where: { $0.id == mark.id }) {
+                marks[index] = mark
+            }
         }
     }
 }

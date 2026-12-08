@@ -218,6 +218,7 @@ struct DrawingToolbar: View {
     private func toolHelp(_ tool: DrawingTool) -> String {
         switch tool {
         case .pointer: "Use the app underneath while keeping your marks visible"
+        case .move: "Drag an existing shape, stroke, or label to move it"
         case .text: "Click the canvas to add a label"
         default: tool.title
         }

@@ -43,8 +43,13 @@ final class DrawingCanvasView: NSView, NSTextFieldDelegate {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
-        guard session.tool != .pointer else { return }
-        let cursor: NSCursor = session.tool == .text ? .iBeam : .crosshair
+        let cursor: NSCursor
+        switch session.tool {
+        case .pointer: return
+        case .move: cursor = .openHand
+        case .text: cursor = .iBeam
+        default: cursor = .crosshair
+        }
         addCursorRect(bounds, cursor: cursor)
     }
 

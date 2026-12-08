@@ -4,7 +4,7 @@ ScreenInklet is an open-source macOS menu bar app that lets you draw directly on
 
 ## Get ScreenInklet for macOS
 
-[Download ScreenInklet 0.2.0](Distribution/ScreenInklet-0.2.0.dmg) for Apple silicon and Intel Macs running **macOS 14 Sonoma or later**. You can also [build from source](#build-and-run).
+[Download ScreenInklet 0.3.0](Distribution/ScreenInklet-0.3.0.dmg) for Apple silicon and Intel Macs running **macOS 14 Sonoma or later**. You can also [build from source](#build-and-run).
 
 ## Screen annotation tools
 
@@ -21,10 +21,10 @@ Open the [interactive walkthrough](https://ggamit1.github.io/InkOver/tutorial.ht
 1. Move the pointer to the display you want to mark up. Press **Control–Option–Command–I** or choose **Start Annotation** from the ScreenInklet menu bar icon.
 2. Choose **Pen**, **Highlighter**, **Line**, **Arrow**, **Rectangle**, or **Oval**, then drag on the display. Set the ink color and width from the toolbar. Drag the toolbar by its handle. ScreenInklet remembers where you leave it. Use **Toolbar Position** in the menu bar to pick an edge or reset to the selected edge. Left and Right use two columns, while Top and Bottom use a horizontal row. Scroll the tool strip on smaller displays.
 3. For a text label, select **Text**, choose a size, and click where the label should appear. Type and press **Return** to place it or **Escape** to cancel typing.
-4. Drag **Eraser** over marks to remove them. Use **Undo** (**⌘Z**), **Redo** (**⇧⌘Z**), or **Clear**. An eraser gesture or a clear operation can be undone as one step.
+4. Select **Move** and drag an existing shape, stroke, or label to reposition it. Drag **Eraser** over marks to remove them. Use **Undo** (**⌘Z**), **Redo** (**⇧⌘Z**), or **Clear**. Each move, eraser gesture, or clear operation can be undone as one step.
 5. Select **Pointer** to use the underlying app while keeping your screen marks and toolbar visible. Select a drawing tool to continue annotating. From **Board**, Pointer returns to the screen canvas and saves the board for the current session.
 6. Click **Hide** to hide just the toolbar. On the board, click **Show Toolbar** at the bottom or press **Tab** to bring it back. During screen annotation, choose **Show Toolbar** from the ScreenInklet menu. Click **Done** or use the global shortcut to end annotation. **Escape** also exits while using a drawing tool. Starting annotation again restores any remaining marks for that display and canvas during the current session.
-7. **Auto-Clear** is on by default. Each stroke, shape, or text label clears 3 seconds after you finish adding it. Toggle Auto-Clear in the toolbar or change the delay in **Settings**. Use **Undo** to recover a mark cleared by its timer.
+7. **Auto-Clear** is on by default. Each stroke, shape, or text label clears 3 seconds after you finish adding or moving it. Toggle Auto-Clear in the toolbar or change the delay in **Settings**. Use **Undo** to recover a mark cleared by its timer.
 8. Hover over the camera icon to see **Screenshot**. Click it to copy the annotated display to the clipboard, then paste it with **⌘V**. macOS may ask for screen recording permission the first time.
 
 Use **Board** to switch between screen annotations and the full-screen drawing board. The board toolbar starts at the bottom and remembers its position separately from the screen toolbar. Open **Options** beside **Board** to choose a **Dark** or **White** background. Toggle **Ring** from the toolbar or menu bar to highlight the pointer during normal use. Set its color and diameter in **Settings**. If macOS rejects the global shortcut, the menu shows the error and **Start Annotation** remains available.

@@ -1,7 +1,7 @@
 import AppKit
 
 enum DrawingTool: String, CaseIterable, Identifiable {
-    case pointer, pen, highlighter, line, arrow, rectangle, oval, text, eraser
+    case pointer, move, pen, highlighter, line, arrow, rectangle, oval, text, eraser
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -10,6 +10,7 @@ enum DrawingTool: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .pointer: "cursorarrow"
+        case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .pen: "pencil.tip"
         case .highlighter: "highlighter"
         case .line: "line.diagonal"
@@ -27,7 +28,7 @@ struct DrawingMark {
     let tool: DrawingTool
     let color: InkColor
     let width: InkWidth
-    let start: CGPoint
+    private(set) var start: CGPoint
     private(set) var end: CGPoint
     private var points: [CGPoint]
     private let text: String
@@ -55,13 +56,41 @@ struct DrawingMark {
         }
     }
 
+    func moved(by offset: CGVector, in bounds: CGRect) -> Self {
+        guard offset != .zero else { return self }
+        var mark = self
+        if tool == .text {
+            let frame = textLayout(in: bounds).frame
+            let anchor = CGPoint(x: frame.minX + offset.dx, y: frame.maxY + offset.dy)
+            let movedFrame = textFrame(size: frame.size, at: anchor, in: bounds)
+            guard movedFrame.origin != frame.origin else { return self }
+            mark.start = CGPoint(x: movedFrame.minX, y: movedFrame.maxY)
+            mark.end = mark.start
+        } else {
+            let pathBounds = points.count == 1 ? CGRect(origin: start, size: .zero) : outline.boundingBoxOfPath
+            let frame = pathBounds.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+            let dx = constrainedOffset(offset.dx, leading: bounds.minX - frame.minX, trailing: bounds.maxX - frame.maxX)
+            let dy = constrainedOffset(offset.dy, leading: bounds.minY - frame.minY, trailing: bounds.maxY - frame.maxY)
+            let translate = CGAffineTransform(translationX: dx, y: dy)
+            mark.start = start.applying(translate)
+            mark.end = end.applying(translate)
+            mark.points = points.map { $0.applying(translate) }
+        }
+        return mark
+    }
+
+    private func constrainedOffset(_ offset: CGFloat, leading: CGFloat, trailing: CGFloat) -> CGFloat {
+        // Keep normally sized marks on the canvas and allow clipped marks to move toward either edge.
+        min(max(offset, min(0, leading, trailing)), max(0, leading, trailing))
+    }
+
     var canCommit: Bool {
         switch tool {
         case .pen, .highlighter: true
         case .line, .arrow: distance >= 4
         case .rectangle, .oval: rectangle.width >= 4 && rectangle.height >= 4
         case .text: !text.isEmpty
-        case .pointer, .eraser: false
+        case .pointer, .move, .eraser: false
         }
     }
 
@@ -95,7 +124,7 @@ struct DrawingMark {
             }
         case .rectangle: path.addRect(rectangle)
         case .oval: path.addEllipse(in: rectangle)
-        case .pointer, .text, .eraser: break
+        case .pointer, .move, .text, .eraser: break
         }
         return path
     }
@@ -154,12 +183,24 @@ struct DrawingMark {
         return locations.contains { stroke.contains($0) }
     }
 
+    func containsInterior(_ point: CGPoint) -> Bool {
+        switch tool {
+        case .rectangle: rectangle.contains(point)
+        case .oval: outline.contains(point)
+        default: false
+        }
+    }
+
     private func textLayout(in bounds: CGRect) -> (content: NSAttributedString, frame: CGRect) {
         let (content, size) = measuredText(maxWidth: max(1, min(400, bounds.width - 28)))
+        return (content, textFrame(size: size, at: start, in: bounds))
+    }
+
+    private func textFrame(size: CGSize, at anchor: CGPoint, in bounds: CGRect) -> CGRect {
         let height = min(max(1, bounds.height - 12), size.height)
-        let x = min(max(start.x, bounds.minX + 6), max(bounds.minX, bounds.maxX - size.width - 6))
-        let y = min(max(start.y - height, bounds.minY + 6), max(bounds.minY, bounds.maxY - height - 6))
-        return (content, CGRect(x: x, y: y, width: size.width, height: height))
+        let x = min(max(anchor.x, bounds.minX + 6), max(bounds.minX, bounds.maxX - size.width - 6))
+        let y = min(max(anchor.y - height, bounds.minY + 6), max(bounds.minY, bounds.maxY - height - 6))
+        return CGRect(x: x, y: y, width: size.width, height: height)
     }
 
     private func measuredText(maxWidth: CGFloat) -> (content: NSAttributedString, size: CGSize) {

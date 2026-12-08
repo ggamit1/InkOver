@@ -208,6 +208,8 @@
     .practice-options { width: 100%; }
     .actions { display: flex; flex-wrap: wrap; gap: .1rem; margin-left: auto; }
     .screen canvas.pointer { pointer-events: none; }
+    .screen canvas.move { cursor: grab; }
+    .screen canvas.move.dragging { cursor: grabbing; }
     .practice-hint { min-height: 2.3rem; padding: 0 1rem .75rem; color: var(--muted); font-size: .78rem; }
 
     .content-section { padding-block: clamp(2rem, 5vw, 3.5rem); border-top: 1px solid var(--border); }
@@ -220,7 +222,7 @@
     }
     .steps {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: .85rem;
       margin: 1.35rem 0 0;
       padding: 0;
@@ -302,7 +304,7 @@
     @media (max-width: 52rem) {
       .hero, .practice-layout, .tour-split, .tour-split.settings { grid-template-columns: 1fr; align-items: start; }
       .hero-copy h1 { max-width: 18ch; }
-      .steps { grid-template-columns: 1fr; }
+      .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .tour-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .settings .tour-visual { max-width: 27rem; }
     }
@@ -310,6 +312,7 @@
       .wrap { width: calc(100% - 2rem); }
       .header-inner { padding-block: .7rem; }
       .site-nav { gap: .5rem .9rem; }
+      .steps { grid-template-columns: 1fr; }
       .tool-comparison { grid-template-columns: 1fr; }
       .editor { left: 7%; width: 86%; }
       .practice-tools .actions { margin-left: 0; }
@@ -340,7 +343,7 @@
         <h1>Draw on your Mac screen.</h1>
         <p>Use ScreenInklet to highlight code, point out details, or sketch while you present.</p>
         <div class="hero-actions">
-          <a class="primary-link" href="Distribution/ScreenInklet-0.2.0.dmg" download>Download for macOS</a>
+          <a class="primary-link" href="Distribution/ScreenInklet-0.3.0.dmg" download>Download for macOS</a>
           <a class="text-link" href="#practice">Try the practice canvas</a>
         </div>
       </div>
@@ -362,6 +365,10 @@
           <p>Move the pointer to the display you want to mark up. Choose <strong>Start Annotation</strong> or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>Command</kbd> + <kbd>I</kbd>. Select <strong>Pen</strong> and drag to draw.</p>
         </li>
         <li>
+          <h3>Reposition a mark</h3>
+          <p>Choose <strong>Move</strong> and drag an existing shape, stroke, or label. Press <kbd>⌘Z</kbd> to undo the move.</p>
+        </li>
+        <li>
           <h3>Switch back and finish</h3>
           <p>Choose <strong>Pointer</strong> to use the app underneath while the ink stays visible. Click <strong>Done</strong> or press the global shortcut to end annotation.</p>
         </li>
@@ -380,8 +387,8 @@
       <div class="tour-panel" id="toolbar">
         <figure class="tour-visual">
           <div class="toolbar-scroll" tabindex="0" role="region" aria-label="Horizontal toolbar screenshot">
-            <img src="tutorial-assets/toolbar.jpg" width="3428" height="222" loading="lazy"
-                 alt="Horizontal ScreenInklet toolbar with drawing tools, ink controls, Board, Ring, Auto-Clear, the camera icon, Hide, and Done">
+            <img src="tutorial-assets/toolbar.jpg" width="3548" height="222" loading="lazy"
+                 alt="Horizontal ScreenInklet toolbar with Pointer, Move, drawing tools, ink controls, Board, Ring, Auto-Clear, Screenshot, Hide, and Done">
           </div>
           <figcaption>
             <span>The horizontal toolbar on macOS</span>
@@ -390,7 +397,7 @@
         </figure>
         <div class="tour-notes">
           <div>
-            <h3>Move it</h3>
+            <h3>Move the toolbar</h3>
             <p>Drag the handle anywhere across your displays. Choose <strong>Toolbar Position</strong> in the menu bar to snap it to an edge or reset it.</p>
           </div>
           <div>
@@ -399,7 +406,7 @@
           </div>
           <div>
             <h3>Clear automatically</h3>
-            <p><strong>Auto-Clear</strong> is on by default. Each mark disappears 3 seconds after you finish adding it. Use <strong>Undo</strong> to recover a mark cleared by its timer.</p>
+            <p><strong>Auto-Clear</strong> is on by default. Each mark disappears 3 seconds after you finish drawing or moving it. Use <strong>Undo</strong> to recover a mark cleared by its timer.</p>
           </div>
           <div>
             <h3>Capture the display</h3>
@@ -449,7 +456,7 @@
     <section class="content-section practice-layout" id="practice" aria-labelledby="practice-title">
       <div>
         <h2 id="practice-title">Practice in your browser</h2>
-        <p class="section-intro">Mark up the sample code, change ink colors, and try Auto-Clear before opening the app.</p>
+        <p class="section-intro">Draw on the sample code, drag marks with Move, and try Auto-Clear before opening the app.</p>
       </div>
       <div class="practice">
         <div class="practice-header">
@@ -469,9 +476,12 @@
         <div class="practice-tools" hidden>
           <fieldset aria-label="Practice tools">
             <button type="button" data-tool="pointer" aria-pressed="false">Pointer</button>
+            <button type="button" data-tool="move" aria-pressed="false">Move</button>
             <button type="button" data-tool="pen" aria-pressed="true">Pen</button>
             <button type="button" data-tool="highlighter" aria-pressed="false">Highlighter</button>
             <button type="button" data-tool="arrow" aria-pressed="false">Arrow</button>
+            <button type="button" data-tool="rectangle" aria-pressed="false">Rectangle</button>
+            <button type="button" data-tool="oval" aria-pressed="false">Oval</button>
           </fieldset>
           <fieldset aria-label="Ink color">
             <button class="swatch" type="button" data-color="coral" aria-label="Coral" aria-pressed="true"></button>
@@ -498,6 +508,7 @@
       <div class="tour-tabs" role="tablist" aria-label="Drawing tool examples" hidden>
         <button type="button" id="tab-tool-pen" role="tab" aria-controls="tool-pen" aria-selected="true">Pen</button>
         <button type="button" id="tab-tool-highlighter" role="tab" aria-controls="tool-highlighter" aria-selected="false" tabindex="-1">Highlighter</button>
+        <button type="button" id="tab-tool-move" role="tab" aria-controls="tool-move" aria-selected="false" tabindex="-1">Move</button>
         <button type="button" id="tab-tool-line" role="tab" aria-controls="tool-line" aria-selected="false" tabindex="-1">Line</button>
         <button type="button" id="tab-tool-arrow" role="tab" aria-controls="tool-arrow" aria-selected="false" tabindex="-1">Arrow</button>
         <button type="button" id="tab-tool-rectangle" role="tab" aria-controls="tool-rectangle" aria-selected="false" tabindex="-1">Rectangle</button>
@@ -528,6 +539,26 @@
           <h3>Highlight readable text</h3>
           <p>Select <strong>Highlighter</strong> and drag across a line of text. Use the <strong>Bold</strong> width to cover a taller line.</p>
           <p><a href="#practice" data-practice-tool="highlighter">Try Highlighter on the practice canvas</a></p>
+        </div>
+      </div>
+
+      <div class="tour-panel" id="tool-move">
+        <div class="tour-copy">
+          <h3>Reposition existing ink</h3>
+          <p>Select <strong>Move</strong> and drag a stroke, arrow, or label. Grab a rectangle or oval by its edge or inside the outline. Each drag is one undo step.</p>
+          <p><a href="#practice" data-practice-tool="move">Try Move on the practice canvas</a></p>
+        </div>
+        <div class="tool-comparison">
+          <figure class="tour-visual">
+            <img src="tutorial-assets/tools/move-before.jpg" width="1520" height="820" loading="lazy"
+                 alt="A blue rectangle around the function name and parameter">
+            <figcaption>Before moving</figcaption>
+          </figure>
+          <figure class="tour-visual">
+            <img src="tutorial-assets/tools/move.jpg" width="1520" height="820" loading="lazy"
+                 alt="The same blue rectangle moved onto the return expression">
+            <figcaption>After dragging the rectangle</figcaption>
+          </figure>
         </div>
       </div>
 
@@ -562,6 +593,7 @@
         <div class="tour-copy">
           <h3>Frame a line or region</h3>
           <p>Select <strong>Rectangle</strong> and drag from just outside one corner of the area to the opposite corner. Leave a little space around the content so the outline stays clear of the text.</p>
+          <p><a href="#practice" data-practice-tool="rectangle">Try Rectangle on the practice canvas</a></p>
         </div>
       </div>
 
@@ -573,6 +605,7 @@
         <div class="tour-copy">
           <h3>Circle a small detail</h3>
           <p>Select <strong>Oval</strong> and drag diagonally between opposite corners of an imaginary box around the detail. The oval fits inside that box.</p>
+          <p><a href="#practice" data-practice-tool="oval">Try Oval on the practice canvas</a></p>
         </div>
       </div>
 
@@ -684,9 +717,12 @@
     const autoClearButton = document.querySelector("#auto-clear");
     const instructions = {
       pointer: "Existing marks stay visible. Choose a drawing tool to add ink.",
+      move: "Grab an existing mark and drag it to a new spot.",
       pen: "Drag across the code to draw a freehand mark.",
       highlighter: "Drag across the return line to highlight it.",
-      arrow: "Drag toward a detail to point to it with an arrow."
+      arrow: "Drag toward a detail to point to it with an arrow.",
+      rectangle: "Drag between opposite corners to draw a rectangle.",
+      oval: "Drag diagonally to draw an oval."
     };
     const exampleHighlight = { tool: "highlighter", color: colors.amber, points: [] };
     const exampleArrow = { tool: "arrow", color: colors.coral, points: [] };
@@ -696,40 +732,93 @@
     let ink = colors.coral;
     let marks = example;
     let activeStroke = null;
+    let activeMove = null;
     let activePointer = null;
     let autoClear = false;
     const autoClearTimers = new Map();
     const undoHistory = [];
 
-    function renderStroke(stroke) {
+    const isShape = stroke => stroke.tool === "rectangle" || stroke.tool === "oval";
+    const strokeWidth = stroke => stroke.tool === "highlighter" ? 19 : 4;
+
+    function markPath(stroke) {
       const start = stroke.points[0];
       const end = stroke.points.at(-1);
-      const highlight = stroke.tool === "highlighter";
-      context.strokeStyle = highlight ? stroke.color + "72" : stroke.color;
-      context.lineWidth = highlight ? 19 : 4;
-      context.lineCap = "round";
-      context.lineJoin = "round";
-      context.beginPath();
-      context.moveTo(start.x, start.y);
-
-      if (stroke.tool === "arrow") {
+      const path = new Path2D();
+      if (isShape(stroke)) {
+        const width = Math.abs(end.x - start.x);
+        const height = Math.abs(end.y - start.y);
+        if (width === 0 || height === 0) return path;
+        if (stroke.tool === "rectangle") {
+          path.rect(Math.min(start.x, end.x), Math.min(start.y, end.y), width, height);
+        } else {
+          path.ellipse((start.x + end.x) / 2, (start.y + end.y) / 2, width / 2, height / 2, 0, 0, 2 * Math.PI);
+        }
+      } else if (stroke.tool === "arrow") {
         const angle = Math.atan2(end.y - start.y, end.x - start.x);
-        if (Math.hypot(end.x - start.x, end.y - start.y) < 5) return;
-        context.lineTo(end.x, end.y);
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 5) return path;
+        path.moveTo(start.x, start.y);
+        path.lineTo(end.x, end.y);
         for (const wing of [-.55, .55]) {
-          context.moveTo(end.x, end.y);
-          context.lineTo(end.x - 18 * Math.cos(angle + wing), end.y - 18 * Math.sin(angle + wing));
+          path.moveTo(end.x, end.y);
+          path.lineTo(end.x - 18 * Math.cos(angle + wing), end.y - 18 * Math.sin(angle + wing));
         }
       } else {
-        context.lineTo(start.x + .01, start.y);
-        for (const point of stroke.points.slice(1)) context.lineTo(point.x, point.y);
+        path.moveTo(start.x, start.y);
+        path.lineTo(start.x + .01, start.y);
+        for (const point of stroke.points.slice(1)) path.lineTo(point.x, point.y);
       }
-      context.stroke();
+      return path;
+    }
+
+    function renderStroke(stroke) {
+      context.strokeStyle = stroke.tool === "highlighter" ? stroke.color + "72" : stroke.color;
+      context.lineWidth = strokeWidth(stroke);
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      context.stroke(markPath(stroke));
+    }
+
+    function markAt(point) {
+      const candidates = [...marks].reverse().map(mark => ({ mark, path: markPath(mark) }));
+      context.save();
+      context.resetTransform();
+      context.lineCap = "round";
+      context.lineJoin = "round";
+      const hit = candidates.find(({ mark, path }) => {
+        context.lineWidth = strokeWidth(mark) + 12;
+        return context.isPointInStroke(path, point.x, point.y);
+      }) ?? candidates.find(({ mark, path }) => isShape(mark) && context.isPointInPath(path, point.x, point.y));
+      context.restore();
+      return hit?.mark;
+    }
+
+    function moveLimits(mark) {
+      const { x, y } = mark.points[0];
+      let left = x, right = x, top = y, bottom = y;
+      for (const point of mark.points) {
+        left = Math.min(left, point.x);
+        right = Math.max(right, point.x);
+        top = Math.min(top, point.y);
+        bottom = Math.max(bottom, point.y);
+      }
+      const padding = strokeWidth(mark) / 2;
+      return {
+        minX: Math.min(0, padding - left), maxX: Math.max(0, drawingSize.width - padding - right),
+        minY: Math.min(0, padding - top), maxY: Math.max(0, drawingSize.height - padding - bottom)
+      };
+    }
+
+    function movedMark({ mark, origin, limits }, point) {
+      const dx = Math.max(limits.minX, Math.min(limits.maxX, point.x - origin.x));
+      const dy = Math.max(limits.minY, Math.min(limits.maxY, point.y - origin.y));
+      if (dx === 0 && dy === 0) return mark;
+      return { ...mark, points: mark.points.map(({ x, y }) => ({ x: x + dx, y: y + dy })) };
     }
 
     function render() {
       context.clearRect(0, 0, drawingSize.width, drawingSize.height);
-      for (const mark of marks) renderStroke(mark);
+      for (const mark of marks) renderStroke(mark === activeMove?.mark ? activeMove.preview : mark);
       if (activeStroke) renderStroke(activeStroke);
       undoButton.disabled = undoHistory.length === 0;
       clearButton.disabled = marks.length === 0;
@@ -743,7 +832,7 @@
     }
 
     function updateAutoClearTimers() {
-      const visibleMarks = new Set(marks);
+      const visibleMarks = new Set(marks.filter(mark => mark !== activeMove?.mark));
       for (const [mark, timer] of autoClearTimers) {
         if (autoClear && visibleMarks.has(mark)) continue;
         window.clearTimeout(timer);
@@ -769,6 +858,25 @@
       };
     }
 
+    function updateStroke(stroke, point) {
+      if (isShape(stroke) || stroke.tool === "arrow") stroke.points[1] = point;
+      else stroke.points.push(point);
+    }
+
+    function canCommitStroke(stroke) {
+      const start = stroke.points[0];
+      const end = stroke.points.at(-1);
+      if (isShape(stroke)) return Math.abs(end.x - start.x) >= 4 && Math.abs(end.y - start.y) >= 4;
+      return stroke.tool !== "arrow" || Math.hypot(end.x - start.x, end.y - start.y) >= 5;
+    }
+
+    function resetGesture() {
+      activeStroke = null;
+      activeMove = null;
+      activePointer = null;
+      canvas.classList.remove("dragging");
+    }
+
     function resizeCanvas() {
       const bounds = canvas.getBoundingClientRect();
       const scale = window.devicePixelRatio || 1;
@@ -790,9 +898,13 @@
       for (const button of toolButtons) {
         button.addEventListener("click", () => {
           tool = button.dataset.tool;
+          resetGesture();
           for (const option of toolButtons) option.setAttribute("aria-pressed", option === button);
           canvas.classList.toggle("pointer", tool === "pointer");
+          canvas.classList.toggle("move", tool === "move");
           hint.textContent = instructions[tool];
+          updateAutoClearTimers();
+          render();
         });
       }
       for (const link of document.querySelectorAll("[data-practice-tool]")) {
@@ -812,59 +924,84 @@
         autoClear = !autoClear;
         autoClearButton.setAttribute("aria-pressed", autoClear);
         updateAutoClearTimers();
-        hint.textContent = autoClear ? "Each mark clears 3 seconds after you finish drawing it." : "Auto-Clear is off.";
+        hint.textContent = autoClear ? "Each mark clears 3 seconds after you finish drawing or moving it." : "Auto-Clear is off.";
       });
       document.querySelector("#example").addEventListener("click", () => {
+        resetGesture();
         if (marks !== example) setMarks(example);
+        else {
+          updateAutoClearTimers();
+          render();
+        }
         hint.textContent = "The example highlights the return line and points to it with an arrow.";
       });
       undoButton.addEventListener("click", () => {
+        resetGesture();
         marks = undoHistory.pop();
         updateAutoClearTimers();
         hint.textContent = "Last change undone.";
         render();
       });
       clearButton.addEventListener("click", () => {
+        resetGesture();
         setMarks([]);
         hint.textContent = "Canvas cleared. Draw a new mark or choose Undo.";
       });
       canvas.addEventListener("pointerdown", event => {
         if (tool === "pointer" || activePointer !== null || event.button !== 0) return;
+        const point = pointFrom(event);
+        if (tool === "move") {
+          const mark = markAt(point);
+          if (!mark) return;
+          activeMove = { mark, origin: point, limits: moveLimits(mark), preview: mark };
+          canvas.classList.add("dragging");
+          updateAutoClearTimers();
+        } else {
+          activeStroke = { tool, color: ink, points: [point] };
+        }
         activePointer = event.pointerId;
-        activeStroke = { tool, color: ink, points: [pointFrom(event)] };
         canvas.setPointerCapture(activePointer);
         render();
       });
       canvas.addEventListener("pointermove", event => {
         if (event.pointerId !== activePointer) return;
         const point = pointFrom(event);
-        if (activeStroke.tool === "arrow") activeStroke.points[1] = point;
-        else activeStroke.points.push(point);
+        if (activeMove) activeMove.preview = movedMark(activeMove, point);
+        else updateStroke(activeStroke, point);
         render();
       });
       canvas.addEventListener("pointerup", event => {
         if (event.pointerId !== activePointer) return;
+        const point = pointFrom(event);
+        const move = activeMove;
         const stroke = activeStroke;
-        const start = stroke.points[0];
-        const end = pointFrom(event);
-        activeStroke = null;
-        activePointer = null;
-        stroke.points.push(end);
-        if (stroke.tool !== "arrow" || Math.hypot(end.x - start.x, end.y - start.y) >= 5) {
-          setMarks([...marks, stroke]);
-          hint.textContent = "Mark added. Choose Undo to remove it.";
+        resetGesture();
+        if (move) {
+          const moved = movedMark(move, point);
+          if (moved !== move.mark) {
+            setMarks(marks.map(mark => mark === move.mark ? moved : mark));
+            hint.textContent = "Mark moved. Choose Undo to restore its position.";
+            return;
+          }
         } else {
-          render();
+          updateStroke(stroke, point);
+          if (canCommitStroke(stroke)) {
+            setMarks([...marks, stroke]);
+            hint.textContent = "Mark added. Choose Undo to remove it.";
+            return;
+          }
         }
+        updateAutoClearTimers();
+        render();
       });
-      function cancelStroke(event) {
+      function cancelGesture(event) {
         if (event.pointerId !== activePointer) return;
-        activeStroke = null;
-        activePointer = null;
+        resetGesture();
+        updateAutoClearTimers();
         render();
       }
-      canvas.addEventListener("pointercancel", cancelStroke);
-      canvas.addEventListener("lostpointercapture", cancelStroke);
+      canvas.addEventListener("pointercancel", cancelGesture);
+      canvas.addEventListener("lostpointercapture", cancelGesture);
       resizeCanvas();
       new ResizeObserver(resizeCanvas).observe(canvas);
     }
