@@ -10,6 +10,7 @@
 		0BAF7528CB492BD12F09DDB9 /* DrawingToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6106858209CBDBA3A3F3AA1B /* DrawingToolbar.swift */; };
 		37299C470722367737D6D43D /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175933613963511F6A62DA0B /* AppPreferences.swift */; };
 		49D3A893F48C0876E98A3E1E /* DrawingMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22CB72507A0EE5F1EB62CBB1 /* DrawingMark.swift */; };
+		7A1C0E5B2F9D4C3A8B6E1F02 /* FadingInk.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E5B2F9D4C3A8B6E1F01 /* FadingInk.swift */; };
 		578E0C9D1435DCAF49741720 /* ShortcutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DCBC042427B7A46EF62AD5E /* ShortcutController.swift */; };
 		58A48F1B2E3AFA3D448C47A6 /* DrawingCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACB01926141BDE415F7734C3 /* DrawingCanvasView.swift */; };
 		78E828EA66D685559003A34C /* AnnotationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B38D5B62AEA941212197590 /* AnnotationSession.swift */; };
@@ -24,6 +25,7 @@
 		0B38D5B62AEA941212197590 /* AnnotationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationSession.swift; sourceTree = "<group>"; };
 		175933613963511F6A62DA0B /* AppPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreferences.swift; sourceTree = "<group>"; };
 		22CB72507A0EE5F1EB62CBB1 /* DrawingMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingMark.swift; sourceTree = "<group>"; };
+		7A1C0E5B2F9D4C3A8B6E1F01 /* FadingInk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FadingInk.swift; sourceTree = "<group>"; };
 		50464D761C64D7D0B95C2236 /* OverlayWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayWindowController.swift; sourceTree = "<group>"; };
 		599BEE486356E933FFC14E26 /* InkOver.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = InkOver.entitlements; sourceTree = "<group>"; };
 		6106858209CBDBA3A3F3AA1B /* DrawingToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingToolbar.swift; sourceTree = "<group>"; };
@@ -55,6 +57,7 @@
 				ACB2EFC8E27A32CB78E52BD2 /* CursorRingController.swift */,
 				ACB01926141BDE415F7734C3 /* DrawingCanvasView.swift */,
 				22CB72507A0EE5F1EB62CBB1 /* DrawingMark.swift */,
+				7A1C0E5B2F9D4C3A8B6E1F01 /* FadingInk.swift */,
 				6106858209CBDBA3A3F3AA1B /* DrawingToolbar.swift */,
 				50464D761C64D7D0B95C2236 /* OverlayWindowController.swift */,
 				81CCBF854C5F7B7E648F7AA6 /* PreferencesView.swift */,
@@ -155,6 +158,7 @@
 				960902035AFE6A4986A4FA3E /* CursorRingController.swift in Sources */,
 				58A48F1B2E3AFA3D448C47A6 /* DrawingCanvasView.swift in Sources */,
 				49D3A893F48C0876E98A3E1E /* DrawingMark.swift in Sources */,
+				7A1C0E5B2F9D4C3A8B6E1F02 /* FadingInk.swift in Sources */,
 				0BAF7528CB492BD12F09DDB9 /* DrawingToolbar.swift in Sources */,
 				F5F708B237D18AB2D97BBD29 /* OverlayWindowController.swift in Sources */,
 				A6D5475D5482EEFCF9C581E8 /* PreferencesView.swift in Sources */,

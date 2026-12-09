@@ -22,7 +22,7 @@ struct PreferencesView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Toggle("Auto-clear ink", isOn: $preferences.autoClearEnabled)
+                Toggle("Auto-clear new ink", isOn: $preferences.autoClearEnabled)
                 Picker("Auto-clear delay", selection: $preferences.autoClearDelay) {
                     ForEach(AutoClearDelay.allCases) { delay in
                         Text(delay.title).tag(delay)
