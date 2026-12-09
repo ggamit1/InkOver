@@ -28,6 +28,8 @@ struct DrawingMark {
     let tool: DrawingTool
     let color: InkColor
     let width: InkWidth
+    /// How long the mark stays before it fades away, or nil when it stays until removed.
+    let lifetime: Duration?
     private(set) var start: CGPoint
     private(set) var end: CGPoint
     private var points: [CGPoint]
@@ -36,11 +38,12 @@ struct DrawingMark {
 
     init(
         tool: DrawingTool, color: InkColor, width: InkWidth, start: CGPoint,
-        text: String = "", textSize: InkTextSize = .medium
+        text: String = "", textSize: InkTextSize = .medium, lifetime: Duration? = nil
     ) {
         self.tool = tool
         self.color = color
         self.width = width
+        self.lifetime = lifetime
         self.start = start
         self.text = text
         self.textSize = textSize
@@ -157,6 +160,50 @@ struct DrawingMark {
             context.addPath(outline)
             context.strokePath()
         }
+    }
+
+    /// The area the ink covers, used to limit animated redraws.
+    func visualBounds(in bounds: CGRect) -> CGRect {
+        if tool == .text { return textLayout(in: bounds).frame }
+        if points.count == 1 {
+            return CGRect(x: start.x - lineWidth / 2, y: start.y - lineWidth / 2, width: lineWidth, height: lineWidth)
+        }
+        return outline.boundingBoxOfPath.insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+    }
+
+    /// Points along the visible ink, in drawing order, for guiding the sheen.
+    func trace(in bounds: CGRect) -> [CGPoint] {
+        switch tool {
+        case .pen, .highlighter:
+            return points
+        case .line, .arrow:
+            return [start, end]
+        case .rectangle:
+            let r = rectangle
+            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+                    CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)]
+        case .oval:
+            let r = rectangle
+            return (0...32).map { index in
+                let angle = CGFloat(index) / 32 * 2 * .pi
+                return CGPoint(x: r.midX + r.width / 2 * cos(angle), y: r.midY + r.height / 2 * sin(angle))
+            }
+        case .text:
+            let r = textLayout(in: bounds).frame
+            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+                    CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)]
+        case .pointer, .move, .eraser:
+            return [start]
+        }
+    }
+
+    /// The filled area of the ink, used to keep the sheen on the mark.
+    func inkShape(in bounds: CGRect) -> CGPath {
+        if tool == .text {
+            return CGPath(roundedRect: textLayout(in: bounds).frame, cornerWidth: 7, cornerHeight: 7, transform: nil)
+        }
+        if points.count == 1 { return CGPath(ellipseIn: visualBounds(in: bounds), transform: nil) }
+        return outline.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
     }
 
     func hitTest(from origin: CGPoint, to point: CGPoint, radius: CGFloat, bounds: CGRect) -> Bool {

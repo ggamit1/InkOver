@@ -354,8 +354,8 @@ struct DrawingToolbar: View {
     private var autoClear: some View {
         action("Auto-Clear", symbol: "timer", selected: preferences.autoClearEnabled,
                help: preferences.autoClearEnabled
-                   ? "Turn off auto-clear"
-                   : "Clear each mark \(preferences.autoClearDelay.title) after it’s added") {
+                   ? "Keep new marks on screen"
+                   : "Fade new marks \(preferences.autoClearDelay.title) after they’re added") {
             preferences.autoClearEnabled.toggle()
         }
     }

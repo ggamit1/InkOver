@@ -261,12 +261,17 @@ final class OverlayWindowController: NSObject, NSWindowDelegate, ObservableObjec
     }
 
     private func showClearBanner(_ reason: InkClearReason) {
+        // Faded marks dissolve on screen, so only VoiceOver users need to hear about them.
+        guard reason == .manual else {
+            AccessibilityNotification.Announcement("Ink faded").post()
+            return
+        }
         guard let panel, let screen = panel.screen else { return }
-        let message = reason == .automatic ? "Ink cleared automatically" : "Ink cleared"
+        let message = "Ink cleared"
         guard clearBannerPanel?.title != message else { return }
         dismissClearBanner()
 
-        let content = NSHostingView(rootView: Label(message, systemImage: reason == .automatic ? "timer" : "checkmark")
+        let content = NSHostingView(rootView: Label(message, systemImage: "checkmark")
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)

@@ -25,6 +25,7 @@ final class AnnotationSession: ObservableObject {
     private var previousDrawingTool: DrawingTool = .pen
     private var displayID: CGDirectDisplayID?
     private var canvases: [Surface: Canvas] = [:]
+    /// The lifetime given to new marks; existing marks keep the lifetime they were drawn with.
     private var autoClearDelay: AutoClearDelay?
     private var autoClearObserver: AnyCancellable?
     private var autoClearTimers: [UUID: AutoClearTimer] = [:]
@@ -129,7 +130,7 @@ final class AnnotationSession: ObservableObject {
         case .pointer, .text:
             return
         default:
-            pending = DrawingMark(tool: tool, color: color, width: width, start: point)
+            pending = DrawingMark(tool: tool, color: color, width: width, start: point, lifetime: newMarkLifetime)
         }
         redraw.send()
     }
@@ -174,7 +175,7 @@ final class AnnotationSession: ObservableObject {
         let cleaned = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         guard !cleaned.isEmpty else { return }
         append(DrawingMark(tool: .text, color: color, width: .regular,
-                           start: point, text: cleaned, textSize: size), to: surface)
+                           start: point, text: cleaned, textSize: size, lifetime: newMarkLifetime), to: surface)
         refresh()
     }
 
@@ -208,24 +209,32 @@ final class AnnotationSession: ObservableObject {
         }
     }
 
-    private func updateAutoClear(_ delay: AutoClearDelay?) {
-        autoClearDelay = delay
-        guard delay != nil else {
-            for timer in autoClearTimers.values { timer.task.cancel() }
-            autoClearTimers.removeAll()
-            return
-        }
-        for (surface, canvas) in canvases {
-            for mark in canvas.marks { scheduleAutoClear(for: mark.id, on: surface) }
-        }
+    private var newMarkLifetime: Duration? {
+        autoClearDelay.map { .seconds($0.rawValue) }
     }
 
-    private func scheduleAutoClear(for id: UUID, on surface: Surface) {
-        guard let autoClearDelay, id != markDrag?.original.id else { return }
+    /// Toggling the mode or changing the delay only affects marks drawn afterward.
+    private func updateAutoClear(_ delay: AutoClearDelay?) {
+        autoClearDelay = delay
+    }
+
+    /// How far a temporary mark is through its lifetime, or nil for a mark that stays.
+    func fadeProgress(for mark: DrawingMark, at now: ContinuousClock.Instant) -> (elapsed: Double, lifetime: Double)? {
+        guard let lifetime = mark.lifetime?.seconds else { return nil }
+        guard mark.id != markDrag?.original.id, let timer = autoClearTimers[mark.id] else { return (0, lifetime) }
+        return (min(max((now - timer.startedAt).seconds, 0), lifetime), lifetime)
+    }
+
+    private func scheduleAutoClear(for mark: DrawingMark, on surface: Surface) {
+        let id = mark.id
+        guard let lifetime = mark.lifetime, id != markDrag?.original.id else { return }
         let previousTimer = autoClearTimers.removeValue(forKey: id)
         previousTimer?.task.cancel()
-        let startedAt = previousTimer?.startedAt ?? ContinuousClock.now
-        let deadline = startedAt.advanced(by: .seconds(autoClearDelay.rawValue))
+        let now = ContinuousClock.now
+        // A resumed mark always keeps enough time to play its fade-out.
+        let fade = Duration.seconds(InkFade.fadeDuration(for: lifetime.seconds))
+        let startedAt = max(previousTimer?.startedAt ?? now, now - (lifetime - fade))
+        let deadline = startedAt.advanced(by: lifetime)
         let task = Task { [weak self] in
             try? await Task.sleep(until: deadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
@@ -259,7 +268,7 @@ final class AnnotationSession: ObservableObject {
     private func updateTimers(for edit: CanvasEdit, on surface: Surface) {
         switch edit {
         case .insert(let entries):
-            for entry in entries { scheduleAutoClear(for: entry.mark.id, on: surface) }
+            for entry in entries { scheduleAutoClear(for: entry.mark, on: surface) }
         case .remove(let entries):
             for entry in entries { autoClearTimers.removeValue(forKey: entry.mark.id)?.task.cancel() }
         case .move:
@@ -274,7 +283,7 @@ final class AnnotationSession: ObservableObject {
         if let drag = markDrag {
             markDrag = nil
             if canvases[drag.surface]?.marks.contains(where: { $0.id == drag.original.id }) == true {
-                scheduleAutoClear(for: drag.original.id, on: drag.surface)
+                scheduleAutoClear(for: drag.original, on: drag.surface)
             }
         }
         refreshCanvasState()

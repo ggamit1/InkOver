@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 
 final class DrawingCanvasView: NSView, NSTextFieldDelegate {
     private let session: AnnotationSession
@@ -8,6 +9,8 @@ final class DrawingCanvasView: NSView, NSTextFieldDelegate {
     private var redrawObserver: AnyCancellable?
     private var toolObserver: AnyCancellable?
     private var textDraft: TextDraft?
+    private var fadeLink: CADisplayLink?
+    private var animatedRect: CGRect = .null
 
     private struct TextDraft {
         let field: NSTextField
@@ -22,7 +25,10 @@ final class DrawingCanvasView: NSView, NSTextFieldDelegate {
         self.session = session
         self.preferences = preferences
         super.init(frame: .zero)
-        redrawObserver = session.redraw.sink { [weak self] in self?.needsDisplay = true }
+        redrawObserver = session.redraw.sink { [weak self] in
+            self?.needsDisplay = true
+            self?.updateFadeAnimation()
+        }
         toolObserver = session.$tool.removeDuplicates().dropFirst().sink { [weak self] _ in
             guard let self else { return }
             cancelText()
@@ -39,6 +45,43 @@ final class DrawingCanvasView: NSView, NSTextFieldDelegate {
     required init?(coder: NSCoder) { nil }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateFadeAnimation()
+    }
+
+    /// The area covered by temporary ink, including its halo.
+    private var temporaryInkRect: CGRect {
+        var marks = session.marks.filter { $0.lifetime != nil }
+        if let pending = session.pending, pending.lifetime != nil { marks.append(pending) }
+        return marks.reduce(CGRect.null) { rect, mark in
+            rect.union(mark.visualBounds(in: bounds).insetBy(dx: -InkFade.margin, dy: -InkFade.margin))
+        }
+    }
+
+    /// Runs a display-synced redraw only while temporary ink is on screen.
+    private func updateFadeAnimation() {
+        let animating = window != nil && !temporaryInkRect.isNull
+        if animating, fadeLink == nil {
+            let link = displayLink(target: self, selector: #selector(stepFade))
+            link.add(to: .main, forMode: .common)
+            fadeLink = link
+        } else if !animating, let link = fadeLink {
+            link.invalidate()
+            fadeLink = nil
+            animatedRect = .null
+        }
+    }
+
+    @objc private func stepFade(_ link: CADisplayLink) {
+        let rect = temporaryInkRect
+        // Include the previous frame so the area a moved or removed mark left behind gets erased.
+        let dirty = rect.union(animatedRect)
+        if !dirty.isNull { setNeedsDisplay(dirty.intersection(bounds)) }
+        animatedRect = rect
+        if rect.isNull { updateFadeAnimation() }
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -152,10 +195,24 @@ final class DrawingCanvasView: NSView, NSTextFieldDelegate {
         }
         context.fill(dirtyRect)
 
-        for mark in session.marks {
-            mark.draw(in: context, bounds: bounds)
+        let now = ContinuousClock.now
+        let time = CACurrentMediaTime()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        func render(_ mark: DrawingMark, progress: (elapsed: Double, lifetime: Double)?) {
+            if let progress {
+                let fade = InkFade(elapsed: progress.elapsed, lifetime: progress.lifetime,
+                                   time: time, reduceMotion: reduceMotion)
+                mark.drawFading(fade, in: context, bounds: bounds)
+            } else {
+                mark.draw(in: context, bounds: bounds)
+            }
         }
-        session.pending?.draw(in: context, bounds: bounds)
+        for mark in session.marks {
+            render(mark, progress: session.fadeProgress(for: mark, at: now))
+        }
+        if let pending = session.pending {
+            render(pending, progress: pending.lifetime.map { (0, $0.seconds) })
+        }
         if let point = session.eraserPoint {
             let radius = AnnotationSession.eraserRadius
             let circle = CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
